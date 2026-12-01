@@ -264,6 +264,7 @@ def main():
         print("no new messages")
         return 0
     tg("getUpdates", offset=updates[-1]["update_id"] + 1, timeout=0)  # mark as read first: no double actions
+    media = []
     for u in updates:
         msg = u.get("message") or {}
         chat = str((msg.get("chat") or {}).get("id", ""))
@@ -283,11 +284,25 @@ def main():
             if NEWS_WF == "post.yml" and VIDEO_WF == "make.yml" and not getattr(main, "found", False):
                 find_repos()
                 main.found = True
+            f = msg.get("video") or msg.get("animation") or msg.get("document") or (msg.get("photo") or [None])[-1]
+            if f:
+                mime = str(f.get("mime_type", "video/mp4" if not msg.get("photo") else "image/jpeg"))
+                if mime.startswith(("video", "image")):
+                    media.append({"id": f["file_id"], "u": f["file_unique_id"], "size": f.get("file_size", 0),
+                                  "ext": "jpg" if mime.startswith("image") else "mp4", "cap": msg.get("caption") or ""})
+                continue
             handle(text)
         except urllib.error.HTTPError as e:
             say(f"⚠️ GitHub ne mana kar diya (error {e.code}). Shayad GH_TOKEN ki ijazat kam hai.")
         except Exception as e:  # noqa: BLE001
             say(f"⚠️ Kuch garbar hui: {type(e).__name__}")
+    if media:
+        try:
+            gh(f"{VIDEO_REPO}/actions/workflows/clips.yml/dispatches",
+               {"ref": "main", "inputs": {"files": json.dumps(media)}}, "POST")
+            say(f"🎞 {len(media)} clip/tasveer mil gayi. Library mein save kar ke check kar raha hoon, 3-5 minute mein report yahin aaye gi.")
+        except Exception as e:  # noqa: BLE001
+            say(f"⚠️ Clips save nahi ho sakin ({err(e)}).")
     print(f"handled {len(updates)} message(s)")
     return 0
 
