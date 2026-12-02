@@ -31,8 +31,10 @@ Owner: Masab, Lisbon, mobile only. Reply in Roman Urdu (never Devanagari), short
 - Ideas pending: weekly refresh of viral_titles.json (costs YouTube quota, keep small).
 
 ## Telegram Manager bot (repo managaer)
-- bot.py runs every 5 min (bot.yml), obeys only TELEGRAM_CHAT_ID. Commands: post karo / <topic> par post karo, trending, video banao, status, band karo / chalu karo, help; anything else -> Gemini reply.
-- Since 2 Dec: media sent to bot -> dispatches Islami-Waqiat clips.yml (save + Gemini review). News commands point to newspulse post.yml, which is now DISABLED (page became Islamic) - update bot text/commands if needed.
+- bot.py runs every 5 min (bot.yml), obeys only TELEGRAM_CHAT_ID. Media sent to bot -> dispatches Islami-Waqiat clips.yml (save to library + Gemini review).
+- Commands (since 2 Dec, PR #1): video banao (make.yml), hairat video banao [n] (facts.yml), episode N banao / seerah episode N (ep_build.yml with long/epNN.json, checks file exists), save karo (media auto-saves anyway; text only confirms/warns if no new media), status (last Islami/Hairat/episode video + last clips save), help; anything else -> Gemini reply. All results only go to Telegram (no posting).
+- User chose to keep the 5-min cron (2 Dec). PROBLEM: GitHub schedule often skips (no scheduled run 16:56-18:44 UTC on 2 Dec), so pics wait; Claude ran bot.yml by hand (workflow_dispatch) twice. Fix idea: free external pinger (cron-job.org) calling workflow_dispatch every 5 min, needs user's own token. Instant reply options discussed: Actions 24/7 loop (against GitHub terms, rejected), free Cloudflare webhook (maybe later).
+- Old news commands (post karo, <topic> par post karo, trending, band/chalu karo) REMOVED; bot now answers them with "news band hai" message. Any new posting/pause command (e.g. FB reel post, pause make.yml) only after asking user.
 
 ## halal-trader (repo halal-trader)
 - Paper trading agent, halal stocks only. MUST stay PAPER = True. Claude never places trades, never real money. Real money only later, with user's own keys and his decision, start small.
