@@ -2,9 +2,7 @@ name: Manager bot
 
 on:
   schedule:
-    # One run keeps listening for ~5h40m and answers in seconds. While it runs, the next
-    # scheduled run waits in the queue (concurrency below) and takes over as soon as it ends.
-    - cron: "*/15 * * * *"
+    - cron: "*/5 * * * *"   # check Telegram every 5 minutes (GitHub sometimes runs it later)
   workflow_dispatch:
 
 permissions:
@@ -17,15 +15,15 @@ concurrency:
 jobs:
   bot:
     runs-on: ubuntu-latest
-    timeout-minutes: 355
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - name: Listen to Telegram
+      - name: Check Telegram
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
           GEMINI_KEY: ${{ secrets.GEMINI_KEY }}
           OWNER: ${{ github.repository_owner }}
-          LOOP_MINUTES: "340"
         run: python3 bot.py
+
