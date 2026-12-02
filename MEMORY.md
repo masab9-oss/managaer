@@ -12,7 +12,7 @@ Owner: Masab, Lisbon, mobile only. Reply in Roman Urdu (never Devanagari), short
 ## Systems
 - Islami Waqiat YouTube shorts: Islami-Waqiat/make.py, make.yml 2/day, viral hook line (hook.py). Hairat Facts: hairatfacts/, facts.yml.
 - Upload to YouTube: scheduled task "Dopahar upload" 08:43 Lisbon. Daily check task 15:41.
-- Telegram Manager bot (managaer/bot.py, every 5 min): owner-only; clips/photos sent to it -> Islami-Waqiat clips.yml saves to library/clips + Gemini review on Telegram.
+- Telegram Manager bot (managaer/bot.py, always listening via GitHub Actions): owner-only; clips/photos sent to it -> Islami-Waqiat clips.yml saves to library/clips + Gemini review on Telegram.
 - Seerah long videos: separate chat. Flow (Google, paid) clips made by user, Saad bin Abi Waqqas graphic-novel style. long.yml schedule DISABLED.
 
 ## Facebook page (id 1502976892898738, was "News Pulse PK") - status 2 Dec
@@ -31,7 +31,7 @@ Owner: Masab, Lisbon, mobile only. Reply in Roman Urdu (never Devanagari), short
 - Ideas pending: weekly refresh of viral_titles.json (costs YouTube quota, keep small).
 
 ## Telegram Manager bot (repo managaer)
-- bot.py runs every 5 min (bot.yml), obeys only TELEGRAM_CHAT_ID. Media sent to bot -> dispatches Islami-Waqiat clips.yml (save to library + Gemini review).
+- bot.yml (cron */15) starts bot.py with LOOP_MINUTES=340: it keeps long-polling Telegram ~5h40m and answers in seconds; the queued next run takes over when it ends (concurrency group). Repo is public, so Actions minutes are free. Obeys only TELEGRAM_CHAT_ID. Media sent to bot -> dispatches Islami-Waqiat clips.yml (save to library + Gemini review).
 - Commands (since 2 Dec, PR "news commands hatao"): video banao, status (last video + last clips run), help; anything else -> Gemini reply.
 - Old news commands (post karo, <topic> par post karo, trending, band/chalu karo) REMOVED; bot now answers them with "news band hai" message. Any new posting/pause command (e.g. FB reel post, pause make.yml) only after asking user.
 

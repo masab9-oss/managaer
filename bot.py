@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Manager bot: your Telegram control panel for Islami Waqiat.
 
-GitHub runs this every 5 minutes. It reads new Telegram messages, answers only YOU
+GitHub keeps it running (LOOP_MINUTES, restarted by bot.yml), so it answers in seconds. It reads new Telegram messages, answers only YOU
 (TELEGRAM_CHAT_ID), and controls the Islami Waqiat repository through the GitHub API.
 
 What it understands (English, Roman Urdu, Hindi or Urdu script):
@@ -20,6 +20,7 @@ import os
 import re
 import ssl
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -198,15 +199,7 @@ def handle(text):
 
 
 # ---------------------------------------------------------------- main
-def main():
-    if not TG:
-        print("TELEGRAM_TOKEN secret missing")
-        return 1
-    updates = tg("getUpdates", timeout=0, allowed_updates='["message"]').get("result", [])
-    if not updates:
-        print("no new messages")
-        return 0
-    tg("getUpdates", offset=updates[-1]["update_id"] + 1, timeout=0)  # mark as read first: no double actions
+def process(updates):
     media = []
     for u in updates:
         msg = u.get("message") or {}
@@ -245,8 +238,41 @@ def main():
             say(f"🎞 {len(media)} clip/tasveer mil gayi. Library mein save kar ke check kar raha hoon, 3-5 minute mein report yahin aaye gi.")
         except Exception as e:  # noqa: BLE001
             say(f"⚠️ Clips save nahi ho sakin ({err(e)}).")
-    print(f"handled {len(updates)} message(s)")
-    return 0
+    print(f"handled {len(updates)} message(s)", flush=True)
+
+
+def main():
+    """Without LOOP_MINUTES: read new messages once and stop (old 5-minute mode).
+    With LOOP_MINUTES: keep listening (Telegram long polling) for that many minutes,
+    so every message is answered within a few seconds."""
+    if not TG:
+        print("TELEGRAM_TOKEN secret missing")
+        return 1
+    minutes = float(os.environ.get("LOOP_MINUTES", "0") or 0)
+    stop = time.time() + minutes * 60
+    offset = None
+    while True:
+        wait = 0 if not minutes else max(0, min(50, int(stop - time.time())))
+        params = {"timeout": wait, "allowed_updates": '["message"]'}
+        if offset is not None:
+            params["offset"] = offset
+        try:
+            updates = call(f"https://api.telegram.org/bot{TG}/getUpdates",
+                           urllib.parse.urlencode(params).encode(), timeout=wait + 20).get("result", [])
+        except Exception as e:  # noqa: BLE001
+            print("getUpdates failed:", type(e).__name__, flush=True)
+            if not minutes or time.time() > stop:
+                return 0
+            time.sleep(5)
+            continue
+        if updates:
+            offset = updates[-1]["update_id"] + 1
+            tg("getUpdates", offset=offset, timeout=0)  # mark as read first: no double actions
+            process(updates)
+        elif not minutes:
+            print("no new messages")
+        if not minutes or time.time() >= stop:
+            return 0
 
 
 if __name__ == "__main__":
