@@ -40,7 +40,7 @@ Owner: Masab, Lisbon, mobile only. Reply in Roman Urdu (never Devanagari), short
 ## Facebook page = same videos as YouTube (setup 2 Dec, user said start)
 - Islami-Waqiat make.yml (06:17 + 13:47 UTC) now also posts the SAME out/video.mp4 to the FB page via fb_post.py (<=90s vertical -> Reel, else normal page video), then Telegram message with link. Step is continue-on-error.
 - Seerah: seerah_fb.yml daily 16:30 UTC (9:30 PM PKT) posts next episode as a normal page video (too long for reel). Source = GitHub release "seerah" asset epNN.mp4; posted list in long/fb_posted.json; title/description from long/epNN.json. If no new ep -> Telegram "koi nai qist nahi".
-- New episode flow: ep_build -> ep_trim -> run seerah_save.yml (inputs run_id of ep_trim run, ep "02") to copy fixed-video into the release. Ep01 saved from ep_trim run 46902600118.
+- NO new videos are generated for FB: only the same files made for YouTube. There is NO automatic daily long video: Seerah episodes are made by hand (ep_build -> ep_trim). Pass input ep="02" etc. to ep_trim and it also saves the final video to the release for FB (or run seerah_save.yml later). Ep01 saved from ep_trim run 46902600118.
 - Needs secrets PAGE_ID + PAGE_TOKEN in Islami-Waqiat repo (user adds in GitHub UI). Until then fb_post.py skips and tells Telegram.
 - newspulse islamreel.yml (own separate reels) stays DISABLED, not used anymore.
 - Test reel 1479518214305256 still hidden (privacy SELF); ask user before making it public.
