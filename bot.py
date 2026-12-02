@@ -159,7 +159,8 @@ def status():
 
 
 HELP = ("🤖 Main ye kaam kar sakta hoon:\n"
-        "• Clip ya tasveer bhejein – library mein save + Gemini report\n"
+        "• Clip ya tasveer bhejein – khud library mein save + Gemini report\n"
+        "• save karo – check karo ke koi tasveer save hone se reh to nahi gayi\n"
         "• video banao – Islami Waqiat ki nai short\n"
         "• hairat video banao – Hairat Facts ki nai short (number bhi de sakte hain: hairat video 12)\n"
         "• episode 1 banao – Seerah ki lambi episode library ke clips se\n"
@@ -236,6 +237,7 @@ def main():
         return 0
     tg("getUpdates", offset=updates[-1]["update_id"] + 1, timeout=0)  # mark as read first: no double actions
     media = []
+    save_asked = False
     for u in updates:
         msg = u.get("message") or {}
         chat = str((msg.get("chat") or {}).get("id", ""))
@@ -261,6 +263,9 @@ def main():
                     media.append({"id": f["file_id"], "u": f["file_unique_id"], "size": f.get("file_size", 0),
                                   "ext": "jpg" if mime.startswith("image") else "mp4", "cap": msg.get("caption") or ""})
                 continue
+            if has(text.lower(), "save", "library", "سیو", "सेव", "लाइब्रेरी"):
+                save_asked = True
+                continue
             handle(text)
         except urllib.error.HTTPError as e:
             say(f"⚠️ GitHub ne mana kar diya (error {e.code}). Shayad GH_TOKEN ki ijazat kam hai.")
@@ -273,6 +278,9 @@ def main():
             say(f"🎞 {len(media)} clip/tasveer mil gayi. Library mein save kar ke check kar raha hoon, 3-5 minute mein report yahin aaye gi.")
         except Exception as e:  # noqa: BLE001
             say(f"⚠️ Clips save nahi ho sakin ({err(e)}).")
+    elif save_asked:
+        say("📥 Is dafa koi nayi tasveer/clip nahi mili. Pehle tasveer bhejein, main khud library mein save kar dunga "
+            "(alag se 'save karo' likhna zaroori nahi).")
     print(f"handled {len(updates)} message(s)")
     return 0
 
