@@ -32,7 +32,8 @@ Owner: Masab, Lisbon, mobile only. Reply in Roman Urdu (never Devanagari), short
 
 ## Telegram Manager bot (repo managaer)
 - bot.py runs every 5 min (bot.yml), obeys only TELEGRAM_CHAT_ID. Media sent to bot -> dispatches Islami-Waqiat clips.yml (save to library + Gemini review).
-- Commands (since 2 Dec, PR "news commands hatao"): video banao, status (last video + last clips run), help; anything else -> Gemini reply.
+- Commands (since 2 Dec, PR #1): video banao (make.yml), hairat video banao [n] (facts.yml), episode N banao / seerah episode N (ep_build.yml with long/epNN.json, checks file exists), status (last Islami/Hairat/episode video + last clips save), help; anything else -> Gemini reply. All results only go to Telegram (no posting).
+- User chose to keep the 5-min cron (2 Dec). Instant reply options discussed: Actions 24/7 loop (against GitHub terms, rejected), free Cloudflare webhook (maybe later).
 - Old news commands (post karo, <topic> par post karo, trending, band/chalu karo) REMOVED; bot now answers them with "news band hai" message. Any new posting/pause command (e.g. FB reel post, pause make.yml) only after asking user.
 
 ## halal-trader (repo halal-trader)

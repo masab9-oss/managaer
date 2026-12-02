@@ -6,8 +6,10 @@ GitHub runs this every 5 minutes. It reads new Telegram messages, answers only Y
 
 What it understands (English, Roman Urdu, Hindi or Urdu script):
   clip / photo / video file sent to the bot -> saved to the clips library + Gemini review
-  video banao / वीडियो बनाओ                  -> make an Islami Waqiat video now
-  status / report                           -> last video, last clips run
+  video banao / वीडियो बनाओ                  -> make an Islami Waqiat short now
+  hairat video banao [12]                   -> make a Hairat Facts short (optional fact number)
+  episode 1 banao / seerah episode 1        -> build that Seerah long episode from the library
+  status / report                           -> last Islami / Hairat / episode video, last clips run
   help / madad                              -> this list
 Anything else is answered by Gemini (if GEMINI_KEY is set).
 The old news commands (post karo, trending, band/chalu karo) are gone: the page is
@@ -31,6 +33,7 @@ GH = os.environ.get("GH_TOKEN", "").strip()
 OWNER = os.environ.get("OWNER", "").strip()
 GEMINI = os.environ.get("GEMINI_KEY", "").strip()
 VIDEO_REPO, VIDEO_WF, CLIPS_WF = "islamiwaqiat", "make.yml", "clips.yml"
+FACTS_WF, EP_WF = "facts.yml", "ep_build.yml"
 FOUND = False
 PKT = timezone(timedelta(hours=5))
 CTX = ssl.create_default_context()
@@ -117,6 +120,23 @@ def make_video():
     say("🎬 Video banna shuru ho gai. 3-6 minute mein video yahin aa jaye gi.")
 
 
+def make_facts(n=""):
+    gh(f"{VIDEO_REPO}/actions/workflows/{FACTS_WF}/dispatches", {"ref": "main", "inputs": {"n": n}}, "POST")
+    say(f"🤯 Hairat Facts video{' #' + n if n else ''} banna shuru. 3-6 minute mein yahin aa jaye gi.")
+
+
+def make_episode(n):
+    ep = f"{int(n):02d}"
+    try:
+        gh(f"{VIDEO_REPO}/contents/long/ep{ep}.json")
+    except urllib.error.HTTPError:
+        say(f"⚠️ Episode {ep} ki file (long/ep{ep}.json) abhi nahi bani. Pehle Claude se bana lein.")
+        return
+    gh(f"{VIDEO_REPO}/actions/workflows/{EP_WF}/dispatches",
+       {"ref": "main", "inputs": {"episode": f"long/ep{ep}.json"}}, "POST")
+    say(f"🎞 Seerah episode {ep} library ke clips se ban raha hai. Lambi video hai, 15-30 minute lag sakte hain; yahin aa jaye gi.")
+
+
 def last_runs(wf, label):
     runs = gh(f"{VIDEO_REPO}/actions/workflows/{wf}/runs?per_page=10").get("workflow_runs", [])
     ok = [r for r in runs if r.get("conclusion") == "success"]
@@ -128,7 +148,8 @@ def last_runs(wf, label):
 
 def status():
     lines = ["📊 Report – Islami Waqiat"]
-    for wf, label in ((VIDEO_WF, "Aakhri video"), (CLIPS_WF, "Aakhri clips save")):
+    for wf, label in ((VIDEO_WF, "Aakhri Islami video"), (FACTS_WF, "Aakhri Hairat video"),
+                      (EP_WF, "Aakhri Seerah episode"), (CLIPS_WF, "Aakhri clips save")):
         try:
             lines += last_runs(wf, label)
         except Exception as e:  # noqa: BLE001
@@ -139,8 +160,10 @@ def status():
 
 HELP = ("🤖 Main ye kaam kar sakta hoon:\n"
         "• Clip ya tasveer bhejein – library mein save + Gemini report\n"
-        "• video banao – Islami Waqiat ki nai video\n"
-        "• status – aakhri video aur aakhri clips ka haal\n"
+        "• video banao – Islami Waqiat ki nai short\n"
+        "• hairat video banao – Hairat Facts ki nai short (number bhi de sakte hain: hairat video 12)\n"
+        "• episode 1 banao – Seerah ki lambi episode library ke clips se\n"
+        "• status – aakhri videos aur aakhri clips ka haal\n"
         "• help – ye list\n"
         "Koi aur sawal likhein to Gemini jawab dega.\n"
         "Hindi, Urdu ya Roman Urdu, kisi mein bhi likh sakte hain.")
@@ -156,7 +179,7 @@ def ask_gemini(text):
               "'Islami Waqiat' (Urdu Islamic story Shorts) and a Facebook page that is becoming Islamic too "
               "(news posting is stopped). Reply briefly (max 5 lines) in simple Roman Urdu. "
               "You cannot change code or settings yourself; for actions tell him these commands: "
-              "'video banao', 'status', 'help', or send a clip/photo to save it in the library with a Gemini review. "
+              "'video banao', 'hairat video banao', 'episode 1 banao', 'status', 'help', or send a clip/photo to save it in the library with a Gemini review. "
               "For bigger changes tell him to ask Claude in the Claude app.\n\nUser: " + text)
     body = json.dumps({"contents": [{"parts": [{"text": prompt}]}],
                        "generationConfig": {"maxOutputTokens": 2048, "temperature": 0.5}}).encode()
@@ -186,6 +209,11 @@ def handle(text):
     words = re.findall(r"[\w؀-ۿऀ-ॿ]+", t)
     if not t or has(t, "/start", "help", "madad", "مدد", "मदद"):
         say(HELP)
+    elif has(t, "episode", "seerah", "sirat", "qist", "एपिसोड", "سیرت", "قسط") and re.search(r"\d+", t):
+        make_episode(re.search(r"\d+", t).group())
+    elif has(t, "hairat", "hairaat", "fact", "हैरत", "حیرت"):
+        n = re.search(r"\d+", t)
+        make_facts(n.group() if n else "")
     elif has(t, "video", "ویڈیو", "वीडियो", "विडियो"):
         make_video()
     elif has(t, "status", "report", "aakhri", "akhri", "last", "स्टेटस", "रिपोर्ट", "आखिरी", "آخری", "رپورٹ"):
