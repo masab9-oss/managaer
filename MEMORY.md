@@ -18,7 +18,7 @@ Owner: Masab, Lisbon, mobile only. Reply in Roman Urdu (never Devanagari), short
 ## Facebook page (id 1502976892898738, was "News Pulse PK") - status 2 Dec
 - News posting STOPPED: newspulse post.yml + reelpost.yml disabled.
 - cleanup.yml (mode count/delete) deleted the 106 old posts/reels (run 2 Dec).
-- New: newspulse/islami/ = copy of Islami story maker + fb_reel.py; workflow islamreel.yml (4/day cron) is DISABLED until user says start.
+- New: newspulse/islami/ = copy of Islami story maker + fb_reel.py; workflow islamreel.yml is DISABLED and replaced (see below).
 - First test reel 1479518214305256 set to privacy SELF (hidden) via hide.yml.
 - User must rename page himself in Facebook app (API can't). Suggested name "Islami Waqiat".
 - newspulse secrets: GEMINI_KEY, GROQ_KEY, PAGE_ID, PAGE_TOKEN, TELEGRAM_*. (No PIXABAY_KEY there: reels use plain backgrounds unless user adds it.)
@@ -37,7 +37,15 @@ Owner: Masab, Lisbon, mobile only. Reply in Roman Urdu (never Devanagari), short
 ## halal-trader (repo halal-trader)
 - Paper trading agent, halal stocks only. MUST stay PAPER = True. Claude never places trades, never real money. Real money only later, with user's own keys and his decision, start small.
 
+## Facebook page = same videos as YouTube (setup 2 Dec, user said start)
+- Islami-Waqiat make.yml (06:17 + 13:47 UTC) now also posts the SAME out/video.mp4 to the FB page via fb_post.py (<=90s vertical -> Reel, else normal page video), then Telegram message with link. Step is continue-on-error.
+- Seerah: seerah_fb.yml daily 16:30 UTC (9:30 PM PKT) posts next episode as a normal page video (too long for reel). Source = GitHub release "seerah" asset epNN.mp4; posted list in long/fb_posted.json; title/description from long/epNN.json. If no new ep -> Telegram "koi nai qist nahi".
+- New episode flow: ep_build -> ep_trim -> run seerah_save.yml (inputs run_id of ep_trim run, ep "02") to copy fixed-video into the release. Ep01 saved from ep_trim run 46902600118.
+- Needs secrets PAGE_ID + PAGE_TOKEN in Islami-Waqiat repo (user adds in GitHub UI). Until then fb_post.py skips and tells Telegram.
+- newspulse islamreel.yml (own separate reels) stays DISABLED, not used anymore.
+- Test reel 1479518214305256 still hidden (privacy SELF); ask user before making it public.
+
 ## User wishes (2 Dec)
-- Facebook page must post the SAME Islami Waqiat shorts that go to YouTube (not separately generated ones). So replace newspulse islamreel.yml (which makes its own) with: Islami-Waqiat make.yml posts out/video.mp4 to the FB page as a Reel right after making it. Needs secrets PAGE_TOKEN + PAGE_ID in Islami-Waqiat repo (user adds them himself in GitHub UI; Claude never copies tokens). Only start after user says "start".
+- Facebook page must post the SAME Islami Waqiat shorts that go to YouTube (not separately generated ones). DONE 2 Dec (see section above). Daily = 2 shorts + 1 Seerah episode.
 - Seerah long videos: when ready, upload to YouTube AND to the Facebook page (reels/video).
 - Weekly: user opens a new chat per project and deletes the old one; update MEMORY.md before that.
