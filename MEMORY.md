@@ -41,9 +41,12 @@ Owner: Masab, Lisbon, mobile only. Reply in Roman Urdu (never Devanagari), short
 - Islami-Waqiat make.yml (06:17 + 13:47 UTC) now also posts the SAME out/video.mp4 to the FB page via fb_post.py (<=90s vertical -> Reel, else normal page video), then Telegram message with link. Step is continue-on-error.
 - Seerah: seerah_fb.yml daily 16:30 UTC (9:30 PM PKT) posts next episode as a normal page video (too long for reel). Source = GitHub release "seerah" asset epNN.mp4; posted list in long/fb_posted.json; title/description from long/epNN.json. If no new ep -> Telegram "koi nai qist nahi".
 - NO new videos are generated for FB: only the same files made for YouTube. There is NO automatic daily long video: Seerah episodes are made by hand (ep_build -> ep_trim). Pass input ep="02" etc. to ep_trim and it also saves the final video to the release for FB (or run seerah_save.yml later). Ep01 saved from ep_trim run 46902600118.
-- Needs secrets PAGE_ID + PAGE_TOKEN in Islami-Waqiat repo (user adds in GitHub UI). Until then fb_post.py skips and tells Telegram.
+- Token: Islami-Waqiat has NO page token. fb_send.sh hands the video to newspulse: pushes video+caption+fb_post.py+workflow to newspulse branch "fbqueue" using secret NEWSPULSE_DEPLOY_KEY (deploy key id 171862131 on newspulse, write). newspulse fbqueue.yml then posts with its PAGE_TOKEN. (If PAGE_TOKEN ever added to Islami-Waqiat, it posts directly.)
+- ONLY Islamic shorts (make.yml) go to FB. Hairat Facts (facts.yml) must NOT go to FB (user, 2 Dec).
+- Seerah Ep1 posted to FB 2 Dec as page video 29245407928455170 (6 min). Ep1 already on YouTube.
+- newspulse hide.py hides ALL reels: never run hide.yml again. show.yml (input video_id) makes one reel public.
 - newspulse islamreel.yml (own separate reels) stays DISABLED, not used anymore.
-- Test reel 1479518214305256 still hidden (privacy SELF); ask user before making it public.
+- Test reel 1479518214305256 made PUBLIC 2 Dec (user asked).
 
 ## User wishes (2 Dec)
 - Facebook page must post the SAME Islami Waqiat shorts that go to YouTube (not separately generated ones). DONE 2 Dec (see section above). Daily = 2 shorts + 1 Seerah episode.
