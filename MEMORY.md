@@ -29,3 +29,10 @@ Owner: Masab, Lisbon, mobile only. Reply in Roman Urdu (never Devanagari), short
 - Uploads to YouTube are done by Claude scheduled tasks (Composio YOUTUBE_MULTIPART_UPLOAD_VIDEO): "Dopahar upload" trig_013UBWK881VDb4KDvj5vwukZ 08:43 Lisbon (max 1 Islami + 1 Hairat from last 12h, skips ids in uploaded.json). "Roz ka check" trig_017XXgWSJXoiY9ytAoxaAUg3 15:41 Lisbon (its prompt still says Islami runs once a day; really twice).
 - Goal: YPP before Feb 2027 (1000 subs + 4000 h, or 10M Shorts views/90d).
 - Ideas pending: weekly refresh of viral_titles.json (costs YouTube quota, keep small).
+
+## Telegram Manager bot (repo managaer)
+- bot.py runs every 5 min (bot.yml), obeys only TELEGRAM_CHAT_ID. Commands: post karo / <topic> par post karo, trending, video banao, status, band karo / chalu karo, help; anything else -> Gemini reply.
+- Since 2 Dec: media sent to bot -> dispatches Islami-Waqiat clips.yml (save + Gemini review). News commands point to newspulse post.yml, which is now DISABLED (page became Islamic) - update bot text/commands if needed.
+
+## halal-trader (repo halal-trader)
+- Paper trading agent, halal stocks only. MUST stay PAPER = True. Claude never places trades, never real money. Real money only later, with user's own keys and his decision, start small.
