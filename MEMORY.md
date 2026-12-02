@@ -36,3 +36,8 @@ Owner: Masab, Lisbon, mobile only. Reply in Roman Urdu (never Devanagari), short
 
 ## halal-trader (repo halal-trader)
 - Paper trading agent, halal stocks only. MUST stay PAPER = True. Claude never places trades, never real money. Real money only later, with user's own keys and his decision, start small.
+
+## User wishes (2 Dec)
+- Facebook page must post the SAME Islami Waqiat shorts that go to YouTube (not separately generated ones). So replace newspulse islamreel.yml (which makes its own) with: Islami-Waqiat make.yml posts out/video.mp4 to the FB page as a Reel right after making it. Needs secrets PAGE_TOKEN + PAGE_ID in Islami-Waqiat repo (user adds them himself in GitHub UI; Claude never copies tokens). Only start after user says "start".
+- Seerah long videos: when ready, upload to YouTube AND to the Facebook page (reels/video).
+- Weekly: user opens a new chat per project and deletes the old one; update MEMORY.md before that.
