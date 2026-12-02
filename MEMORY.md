@@ -22,3 +22,10 @@ Owner: Masab, Lisbon, mobile only. Reply in Roman Urdu (never Devanagari), short
 - First test reel 1479518214305256 set to privacy SELF (hidden) via hide.yml.
 - User must rename page himself in Facebook app (API can't). Suggested name "Islami Waqiat".
 - newspulse secrets: GEMINI_KEY, GROQ_KEY, PAGE_ID, PAGE_TOKEN, TELEGRAM_*. (No PIXABAY_KEY there: reels use plain backgrounds unless user adds it.)
+
+## YouTube Shorts (Islami Waqiat + Hairat Facts) - details
+- Islami: Islami-Waqiat/make.py, 32+ STORIES (Quran/Sahih Bukhari with source), Charon voice (gemini_tts, edge-tts ur-PK-AsadNeural fallback), CTA like/share/subscribe at end, viral hook first line (hook.py + viral_titles.json; never adds new facts). make.yml crons 06:17 + 13:47 UTC. Video goes to Telegram; artifact "video" (3 days).
+- Hairat: hairatfacts/make.py + facts.json, Fenrir voice, shape() up to 9 sentences + SUBSCRIBE line, hook too. facts.yml (input n).
+- Uploads to YouTube are done by Claude scheduled tasks (Composio YOUTUBE_MULTIPART_UPLOAD_VIDEO): "Dopahar upload" trig_013UBWK881VDb4KDvj5vwukZ 08:43 Lisbon (max 1 Islami + 1 Hairat from last 12h, skips ids in uploaded.json). "Roz ka check" trig_017XXgWSJXoiY9ytAoxaAUg3 15:41 Lisbon (its prompt still says Islami runs once a day; really twice).
+- Goal: YPP before Feb 2027 (1000 subs + 4000 h, or 10M Shorts views/90d).
+- Ideas pending: weekly refresh of viral_titles.json (costs YouTube quota, keep small).
