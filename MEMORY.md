@@ -41,6 +41,8 @@ Owner: Masab, Lisbon, mobile only. Reply in Roman Urdu (never Devanagari), short
 - Needs repo PUBLIC (~400 Actions min/day). User asked if safe: told him secrets stay hidden; make repo PRIVATE again before any real money (logs would show real trades).
 - User wants 10-20%/day: told unrealistic; agent aims small steady gains, never loosen risk to chase it.
 - PR #1 MERGED 3 Dec 11:23 UTC; repo made PUBLIC 3 Dec (user approved).
+- User (3 Dec) knows nothing about trading and gave Claude responsibility to keep training/improving the agent (less loss, more profit, read charts, watch news). His wish: ~$10/day on $100 via many short trades (~$1 each). Told him: $1 on a $25 trade = 4% move, unrealistic; realistic is cents per trade; judge by report card, not $10/day. Never loosen risk limits to chase it.
+- PR #2 news-check (headlines in AI prompt before buy + remove __pycache__): opened 3 Dec, merge needs user OK.
 - User standing wish (3 Dec): keep improving the agent with good ideas from anywhere (other repos/research), goal = profit or at least not lose all. Decision: wait 1-2 weeks of baseline record first, then add cheap TradingAgents-style 'bull vs bear + risk manager' AI debate before each buy, and compare. Reviewed repos: TradingAgents (research, costly), ai-hedge-fund (educational), freqtrade (crypto only), Lean (too heavy).
 
 ## Facebook page = same videos as YouTube (setup 2 Dec, user said start)
