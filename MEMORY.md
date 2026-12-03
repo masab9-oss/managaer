@@ -38,11 +38,13 @@ Owner: Masab, Lisbon, mobile only. Reply in Roman Urdu (never Devanagari), short
 - Paper trading agent, halal stocks only. MUST stay PAPER = True. Claude never places trades, never real money. Real money only later, with user's own keys and his decision, start small.
 
 ## Facebook page = same videos as YouTube (setup 2 Dec, user said start)
-- Islami-Waqiat make.yml (06:17 + 13:47 UTC) now also posts the SAME out/video.mp4 to the FB page via fb_post.py (<=90s vertical -> Reel, else normal page video), then Telegram message with link. Step is continue-on-error.
+- Shorts to FB ONLY after user approval = after upload to YouTube (3 Dec): fb_shorts.yml runs on push of uploaded.json (+ every 3h backup), posts make.yml runs listed in uploaded.json not in fb_shorts_posted.json, using that run's same "video" artifact (fb_caption.py + fb_send.sh). Never Hairat Facts. make.yml itself no longer posts to FB.
+- Logo swap (fb_logo.py, fb_logo_sample.yml, 'ISLAMIC REELS') exists but NOT used: user wants videos exactly as on YouTube.
 - Seerah: seerah_fb.yml daily 16:30 UTC (9:30 PM PKT) posts next episode as a normal page video (too long for reel). Source = GitHub release "seerah" asset epNN.mp4; posted list in long/fb_posted.json; title/description from long/epNN.json. If no new ep -> Telegram "koi nai qist nahi".
 - NO new videos are generated for FB: only the same files made for YouTube. There is NO automatic daily long video: Seerah episodes are made by hand (ep_build -> ep_trim). Pass input ep="02" etc. to ep_trim and it also saves the final video to the release for FB (or run seerah_save.yml later). Ep01 saved from ep_trim run 46902600118.
 - Token: Islami-Waqiat has NO page token. fb_send.sh hands the video to newspulse: pushes video+caption+fb_post.py+workflow to newspulse branch "fbqueue" using secret NEWSPULSE_DEPLOY_KEY (deploy key id 171862131 on newspulse, write). newspulse fbqueue.yml then posts with its PAGE_TOKEN. (If PAGE_TOKEN ever added to Islami-Waqiat, it posts directly.)
 - ONLY Islamic shorts (make.yml) go to FB. Hairat Facts (facts.yml) must NOT go to FB (user, 2 Dec).
+- seerah_fb.yml also picks new ep_trim "fixed-video" artifacts (made after 2 Dec 16:00Z) if no release asset; ep number = last posted + 1; title from long/epNN.json or generic. Final Seerah video MUST go through ep_trim.
 - Seerah Ep1 posted to FB 2 Dec as page video 29245407928455170 (6 min). Ep1 already on YouTube.
 - newspulse hide.py hides ALL reels: never run hide.yml again. show.yml (input video_id) makes one reel public.
 - newspulse islamreel.yml (own separate reels) stays DISABLED, not used anymore.
