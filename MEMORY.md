@@ -36,6 +36,8 @@ Owner: Masab, Lisbon, mobile only. Reply in Roman Urdu (never Devanagari), short
 
 ## halal-trader (repo halal-trader)
 - Paper trading agent, halal stocks only. MUST stay PAPER = True. Claude never places trades, never real money. Real money only later, with user's own keys and his decision, start small.
+- Setup: trader.yml cron 14:35-20:35 UTC Mon-Fri (GitHub actually runs ~3/day). BUDGET $100 total (not per day), max $25/stock, ~1% risk/trade, ATR stop 1.5x, target 2x. Claude haiku decides BUY/WAIT, min confidence 70. Weekly lesson on Fridays (needs 3+ finished trades).
+- Status 3 Dec: trade_memory.json EMPTY (0 trades, 0 lessons, P&L $0). Runs 1-17 all 'success' but trader step ends in ~2s with no output = looks like early 'market closed' exit even at 19:29 UTC (market open). Suspected bug, not yet investigated/fixed (user only asked for report).
 
 ## Facebook page = same videos as YouTube (setup 2 Dec, user said start)
 - Shorts: make.yml posts the SAME out/video.mp4 to FB right after making (fb_caption.py + fb_send.sh), no approval needed (user 3 Dec). Never Hairat Facts.
