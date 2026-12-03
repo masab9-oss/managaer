@@ -36,8 +36,10 @@ Owner: Masab, Lisbon, mobile only. Reply in Roman Urdu (never Devanagari), short
 
 ## halal-trader (repo halal-trader)
 - Paper trading agent, halal stocks only. MUST stay PAPER = True. Claude never places trades, never real money. Real money only later, with user's own keys and his decision, start small.
-- Setup: trader.yml cron 14:35-20:35 UTC Mon-Fri (GitHub actually runs ~3/day). BUDGET $100 total (not per day), max $25/stock, ~1% risk/trade, ATR stop 1.5x, target 2x. Claude haiku decides BUY/WAIT, min confidence 70. Weekly lesson on Fridays (needs 3+ finished trades).
-- Status 3 Dec: trade_memory.json EMPTY (0 trades, 0 lessons, P&L $0). Runs 1-17 all 'success' but trader step ends in ~2s with no output = looks like early 'market closed' exit even at 19:29 UTC (market open). Suspected bug, not yet investigated/fixed (user only asked for report).
+- Status 3 Dec: 0 trades ever (runs exited in ~2s: Alpaca clock said closed, silent return; Telegram details only went out before 14 UTC).
+- PR #1 (branch intraday-trader, 3 Dec): all-day intraday shifts (2 crons, loop every 2 min, 5-min bars, flat by 15:50 NY), $100 paper budget/day, max $25/stock, 4 positions, -$3 daily stop, plain Roman Urdu Telegram per trade + daily report + report card (real-money test only after 40+ days, 100+ trades, net profit, 55%+ green days). Claude max 40 calls/day.
+- Needs repo PUBLIC (~400 Actions min/day). User asked if safe: told him secrets stay hidden; make repo PRIVATE again before any real money (logs would show real trades).
+- User wants 10-20%/day: told unrealistic; agent aims small steady gains, never loosen risk to chase it.
 
 ## Facebook page = same videos as YouTube (setup 2 Dec, user said start)
 - Shorts: make.yml posts the SAME out/video.mp4 to FB right after making (fb_caption.py + fb_send.sh), no approval needed (user 3 Dec). Never Hairat Facts.
