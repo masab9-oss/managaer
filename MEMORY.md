@@ -63,3 +63,21 @@ Owner: Masab, Lisbon, mobile only. Reply in Roman Urdu (never Devanagari), short
 - Facebook page must post the SAME Islami Waqiat shorts that go to YouTube (not separately generated ones). DONE 2 Dec (see section above). Daily = 2 shorts + 1 Seerah episode.
 - Seerah long videos: when ready, upload to YouTube AND to the Facebook page (reels/video).
 - Weekly: user opens a new chat per project and deletes the old one; update MEMORY.md before that.
+
+## AI tools checked (3 Dec) - user's lists, verdict per project
+Rule (user): check every new tool against ALL projects (Islami Waqiat, Hairat Facts, Seerah, FB page, Telegram bot, halal-trader, architecture channel).
+- OpenMontage (open-source, agentic video pipeline; runs with Claude Code, FFmpeg, Piper TTS, Remotion): USEFUL, can run in GitHub Actions free. Hairat Facts = stock-footage mode (long videos too; facts only from facts.json, Gemini only writes, user approves on Telegram before upload; YouTube "reused content" risk -> own script/voice/subtitles). Islami/Seerah = image-to-video mode only (stock footage has faces/modern world).
+- World Labs Marble (3D worlds from text/image, has API, paid): Seerah empty backgrounds; architecture walkthrough of finished house.
+- Image2Layer (flat image -> layers): parallax shots/thumbnails, manual (no API).
+- Floor Plan AI, Modelfy 3D: architecture channel only.
+- Google AI Studio: already used (GEMINI_KEY), test prompts/voices.
+- Arena AI (lmarena, free chat with top models): try scripts/titles on phone, not for automation.
+- TAAFT free video generator (theresanaiforthat.com/@taaft/video-generator): 100 free/day, 5-8s clips, 864x480, model unknown, no API, Cloudflare blocks cloud browser (user makes clips on phone). Test 3 Dec: style OK but showed faces, camels turned into horses, medieval helmets. Use only for free prompt practice / faceless backgrounds; final clips from Flow.
+- Freebuff (free ad-funded coding agent, open-source models, CLI/desktop/web/Android, daily "free bucks", best model ~3h/day): backup only when Claude limit ends; NEVER on halal-trader repo; give access to one repo only.
+- NOT useful: Animot (faces), Music2StoryboardGen, UluP Desktop, PeelPals, Palmier Pro (Mac only), Meta AI (faces/avatars), Meetily (meetings), Voicebox (desktop only; Charon voice fine).
+- AVOID: OmniRoute / 9router ("free unlimited Claude" via others' free accounts, TLS stealth) - ban risk, keys/data leak.
+- Video models (Dec 2026): Sora shut down; Kling 3.0 best value (beat Veo 3.1 in one test); Veo 3.1 (Flow) best cinematic. Flow free = 50 credits/day (~5 Veo 3.1 Lite clips); Google AI Pro = 1000/month.
+
+## Architecture channel (paused)
+- Idea: viral "construction timelapse" shorts: fixed camera, empty plot -> house built (or renovation before -> after). Earlier attempts were slow and bad quality.
+- Method found: 1) Nano Banana makes 5-9 stage images, same camera angle (plot, digging, foundation, columns, walls, roof, plaster, paint, finished). 2) Flow "Frames to Video": start+end frame per clip, prompt says camera fully static. 3) GitHub workflow joins clips + work sounds/music. 8s per clip -> 9 images/8 clips ~ 64s. Free credits too low for good quality; paid plan (Google AI Pro or Kling) is user's decision.
