@@ -81,3 +81,29 @@ Rule (user): check every new tool against ALL projects (Islami Waqiat, Hairat Fa
 ## Architecture channel (paused)
 - Idea: viral "construction timelapse" shorts: fixed camera, empty plot -> house built (or renovation before -> after). Earlier attempts were slow and bad quality.
 - Method found: 1) Nano Banana makes 5-9 stage images, same camera angle (plot, digging, foundation, columns, walls, roof, plaster, paint, finished). 2) Flow "Frames to Video": start+end frame per clip, prompt says camera fully static. 3) GitHub workflow joins clips + work sounds/music. 8s per clip -> 9 images/8 clips ~ 64s. Free credits too low for good quality; paid plan (Google AI Pro or Kling) is user's decision.
+
+## Seerah long videos (backup 3 Dec)
+Backup of Claude project "Seerah wali videos" (project may be deleted). Files backed up in masab9-oss/Islami-Waqiat long/prompts/ (ep01-03 prompts, ep02/ep03 json + make_epNN.py, ep03_prompts.html, youtube-seo, channel-branding).
+
+Project essentials:
+- Masab (Lisbon, mobile only). Reply in Roman Urdu, short. Save usage: no polling, no reading long logs/video frames unless asked.
+- Goal: Seerah long videos for YouTube "Islami Waqiat" (repo masab9-oss/Islami-Waqiat, GitHub via Composio). 8-10 min, chronological, ~2/week, monetize before Feb 2027.
+- STYLE (ref = "Saad bin Abi Waqqas / Uhud" video by IlmNest): Hand-drawn graphic novel, fine ink cross-hatching, muted sand/brown/faded teal, matte paper texture, shallow depth of field, mostly close-ups (hands, bows, feet), wide shots of armies on ridges. Faces always wrapped in cloth, only a thin glowing white line for eyes.
+- ISLAMIC RULES: Prophet ﷺ only as soft white light. Sahaba/people never show faces. No AI Quran recitation: Arabic on screen + Urdu translation voice only. Correct details (ababeel = small swallow-like birds, NOT crows; stones fall on army in desert, NO sea).
+- WORKFLOW: 1) Claude writes COMPLETE copy-paste prompts (style line inside). 2) Masab makes them in Google Flow (Image first, then Frames to Video with short "Harkat" prompt). 3) Clips -> Telegram Manager bot -> library/clips in repo + Gemini review (clips.yml). 4) Claude builds full video (Charon Urdu voice, subtitles, map, nasheed, logo) from library clips, clip audio removed.
+- STATUS (3 Dec): Ep1 (Ashab-ul-Feel) + Ep2 uploaded. Ep2 = https://youtu.be/AjRH9sTAnuQ. Ep3 script/prompts ready, awaiting pictures; Ep3 prompts page https://claude.ai/artifact/JRo3taZA7kmPhyihcaXjJg (Ep2 template claude.ai/artifact/62KqcrS7LX364DDwL5BeYH). Islami-Waqiat PR 2 (Shorts-from-long + YouTube SEO changes) scheduled tomorrow morning (4 Dec).
+
+Project memory (copied as-is):
+- Gemini keys: GEMINI_KEY_EPISODES + GEMINI_KEY_EPISODES_2 sirf Seerah lambi episodes ke liye. Shorts/Hairat Facts sirf purani key. Episode purani key tabhi use kare jab us din ke Shorts ban chuke hon. Ek run mein max 4 TTS requests.
+- Masab: koi paid suggestion nahi (monetization tak). Roz 1 lambi video goal; upload 8:30 PM PKT, Shorts time se alag.
+- Sakht rule: har beat ki tasveer sirf usi cheez ki jo narration mein zikr ho; mismatch ho to Telegram par na bhejo. Approved file bina trim ke YouTube + Facebook dono par (ep_trim trim=no). Upload ke baad tmp-ep-upload branch delete.
+- SAKHT (3 Dec): Image prompts HAMESHA Ep1/Ep2 wale format mein do: Artifact web page (har beat card: Urdu line, prompt box, Copy button, "Bana liya" tick + progress bar). Ep3 ka pehla md format REJECTED; kabhi sirf .md file na bhejo.
+- Har Sunday raat: memory ko poore hafte ke kaam se khud update karna. Masab har Monday nayi chat shuru karte hain.
+- Voice (3 Dec): Asad (Microsoft) REJECTED, robotic. Order: Charon purana model -> Charon Model 1 -> Model 2 (alag daily limits). Teeno fail = line badal kar dobara.
+- TAAFT free generator (theresanaiforthat.com, Masab ke account se login): Videos 100/day free (Masab ke mutabiq, unverified), commercial OK, image = reference only, ~10 min/video. No API, server se site block. Plan: laptop + Claude in Chrome.
+- Tools checked (3 Dec): World Labs rejected (3D only, API paid, shuts 8 Jan 2027). Other free video tools ~1-5 clips/day, no free API. Decision: Google Flow.
+- Channel: ek hi channel (Shorts + lambi), same logo (hara bg, sunehra chaand, ISLAMI WAQIAT; FB copy "ISLAMIC REELS"). Profile pic YouTube API se nahi lagti, Masab mobile se lagate hain.
+- Growth (3 Dec, Masab: "zimmedari tumhari", "khud karo, mujhe mat bolo"): analytics PK 13% IN 9%. Har upload par: Roman Urdu | Urdu | Seerat un Nabi ﷺ Ep N title; Roman+Urdu+Hindi+English description + hashtags; defaultLanguage/defaultAudioLanguage ur; "Seerah Series" playlist; Shorts description -> lambi video link; lambi video par comment (playlist link); strong hook pehle 30 sec; roz same time. Checklist: long/YOUTUBE_SEO.md (branch youtube-reach). Related video/end screen baad mein laptop + Claude in Chrome.
+- Composio YouTube alias: islami-waqiat (channel UCvNQEsBcww9tXC_z4ypXRrg). YouTube API quota reset 08:00 UTC.
+- Shorts roz 2 (approved 3 Dec): 6:47 PM PKT wala Short = nayi lambi qist ka pehla 45s hook (long/ep_short.py, make.yml), Gemini nahi. long/shorts_cut.json = jin qiston ka Short ban chuka. long/youtube.json = playlist + episode video ids.
+- Episodes: Ep1 Ashab-ul-Feel (long/ep01.json). Ep2 birth -> Halima -> Shaq-e-Sadr -> Amina death -> Abdul Muttalib death. Ep3: Abu Talib, Sham safar + Bahira (age 12), bakriyan charana, Harb al-Fijar, Hilf al-Fudul, Sadiq-Ameen (61 beats); ends teasing Ep4 = Khadija ka tijarati qafila + nikah. make_epNN.py generates json + md (STYLE/FACE/LIGHT lines auto added). Image naam = beat number (e.g. 5.3) jab bot ko bhejo.
