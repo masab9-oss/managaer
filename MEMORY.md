@@ -38,7 +38,8 @@ Owner: Masab, Lisbon, mobile only. Reply in Roman Urdu (never Devanagari), short
 - Paper trading agent, halal stocks only. MUST stay PAPER = True. Claude never places trades, never real money. Real money only later, with user's own keys and his decision, start small.
 
 ## Facebook page = same videos as YouTube (setup 2 Dec, user said start)
-- Shorts to FB ONLY after user approval = after upload to YouTube (3 Dec): fb_shorts.yml runs on push of uploaded.json (+ every 3h backup), posts make.yml runs listed in uploaded.json not in fb_shorts_posted.json, using that run's same "video" artifact (fb_caption.py + fb_send.sh). Never Hairat Facts. make.yml itself no longer posts to FB.
+- Shorts: make.yml posts the SAME out/video.mp4 to FB right after making (fb_caption.py + fb_send.sh), no approval needed (user 3 Dec). Never Hairat Facts.
+- Seerah long videos: user approves them; FB only AFTER it is on YouTube. seerah_fb.yml (16:30 UTC) skips while branch tmp-ep-upload exists (ep_trim makes it, deleted after YouTube upload); then posts newest new fixed-video artifact (or release asset). Whoever uploads Seerah to YouTube must delete tmp-ep-upload afterwards.
 - Logo swap (fb_logo.py, fb_logo_sample.yml, 'ISLAMIC REELS') exists but NOT used: user wants videos exactly as on YouTube.
 - Seerah: seerah_fb.yml daily 16:30 UTC (9:30 PM PKT) posts next episode as a normal page video (too long for reel). Source = GitHub release "seerah" asset epNN.mp4; posted list in long/fb_posted.json; title/description from long/epNN.json. If no new ep -> Telegram "koi nai qist nahi".
 - NO new videos are generated for FB: only the same files made for YouTube. There is NO automatic daily long video: Seerah episodes are made by hand (ep_build -> ep_trim). Pass input ep="02" etc. to ep_trim and it also saves the final video to the release for FB (or run seerah_save.yml later). Ep01 saved from ep_trim run 46902600118.
