@@ -40,6 +40,8 @@ Owner: Masab, Lisbon, mobile only. Reply in Roman Urdu (never Devanagari), short
 - PR #1 (branch intraday-trader, 3 Dec): all-day intraday shifts (2 crons, loop every 2 min, 5-min bars, flat by 15:50 NY), $100 paper budget/day, max $25/stock, 4 positions, -$3 daily stop, plain Roman Urdu Telegram per trade + daily report + report card (real-money test only after 40+ days, 100+ trades, net profit, 55%+ green days). Claude max 40 calls/day.
 - Needs repo PUBLIC (~400 Actions min/day). User asked if safe: told him secrets stay hidden; make repo PRIVATE again before any real money (logs would show real trades).
 - User wants 10-20%/day: told unrealistic; agent aims small steady gains, never loosen risk to chase it.
+- PR #1 MERGED 3 Dec 11:23 UTC; repo made PUBLIC 3 Dec (user approved).
+- User standing wish (3 Dec): keep improving the agent with good ideas from anywhere (other repos/research), goal = profit or at least not lose all. Decision: wait 1-2 weeks of baseline record first, then add cheap TradingAgents-style 'bull vs bear + risk manager' AI debate before each buy, and compare. Reviewed repos: TradingAgents (research, costly), ai-hedge-fund (educational), freqtrade (crypto only), Lean (too heavy).
 
 ## Facebook page = same videos as YouTube (setup 2 Dec, user said start)
 - Shorts: make.yml posts the SAME out/video.mp4 to FB right after making (fb_caption.py + fb_send.sh), no approval needed (user 3 Dec). Never Hairat Facts.
