@@ -17,6 +17,7 @@ Anything else is answered by Gemini (if GEMINI_KEY is set).
 
 Nothing secret is ever printed: this repository's logs can be public.
 """
+import base64
 import json
 import os
 import re
@@ -231,11 +232,35 @@ def has(t, *words):
     return any(w in t for w in words)
 
 
+APPROVE_W = {"theek", "thik", "theak", "approve", "approved", "ok", "okay", "ٹھیک", "منظور", "ठीक", "मंजूर", "ओके"}
+
+
+def approve(text):
+    """Masab approves a Seerah video by replying 'theek hai' etc. Saved in Islami-Waqiat long/approvals.json;
+    Claude's 3-hourly check reads it and uploads (no chat needed)."""
+    path = "Islami-Waqiat/contents/long/approvals.json"
+    try:
+        cur = gh(path); items = json.loads(base64.b64decode(cur["content"]).decode()); sha = cur["sha"]
+    except Exception:
+        items, sha = [], None
+    items.append({"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "text": text[:200]})
+    body = {"message": "Masab approved on Telegram", "content": base64.b64encode(json.dumps(items, ensure_ascii=False, indent=1).encode()).decode()}
+    if sha:
+        body["sha"] = sha
+    try:
+        gh(path, body, "PUT")
+        say("✅ Approval note ho gayi. Claude agli check par (3 ghante ke andar) upload kar dega.")
+    except Exception as e:
+        say(f"⚠️ Approval save nahi hui ({err(e)}). Dobara 'theek hai' bhejein.")
+
+
 def handle(text):
     t = text.lower().strip()
     words = re.findall(r"[\w؀-ۿऀ-ॿ]+", t)
     if not t or has(t, "/start", "help", "madad", "مدد", "मदद"):
         say(HELP)
+    elif any(w in APPROVE_W for w in words) and len(words) <= 6:
+        approve(text)
     elif has(t, "trend", "ट्रेंड", "ٹرینڈ"):
         trending()
     elif has(t, "video", "ویڈیو", "वीडियो", "विडियो"):
