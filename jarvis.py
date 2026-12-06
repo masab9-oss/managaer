@@ -30,6 +30,7 @@ HIST_PATH, MEM_PATH = os.path.join(DATA_DIR, "history.json"), os.path.join(DATA_
 PUBLISH = re.compile(r"yt_|upload|reupload|seerah_fb|fb_post|ep_approve|ep_trim", re.I)
 _limited = [False]
 _told = [False]
+_current_text = [""]   # Masab's latest message (publish workflows need a clear yes in it)
 _slow = {}            # model -> time until which we skip it
 history = []          # [{"role": "user"/"model", "text": ..., "at": ...}]
 _last_question = [0.0]  # time Jarvis last ended a reply with a question
@@ -138,7 +139,9 @@ def t_list_workflows(repo=PRIVATE):
 
 
 def t_run_workflow(repo, workflow, inputs=None, masab_confirmed=False):
-    if PUBLISH.search(workflow) and not masab_confirmed:
+    said_yes = re.search(r"\b(haan|han|ha|ji|yes|ok|okay|theek|thik|kar\s*do|karo|kro|chala|chalao|upload)\b|ہاں|جی|ٹھیک|کرو|چلا|हाँ|हां|जी|ठीक|करो|चला",
+                         _current_text[0].lower())
+    if PUBLISH.search(workflow) and not (masab_confirmed and said_yes):
         return {"error": "Ye workflow kuch publish/upload karta hai. Pehle Masab se saaf haan lo, phir "
                          "masab_confirmed=true ke saath dobara chalao."}
     body = {"ref": "main"}
@@ -605,6 +608,7 @@ def _groq_reply(system, text, voice, told):
 def reply(msg):
     """Answer one Telegram message (text or voice) with tools. Returns True if handled."""
     text = (msg.get("text") or msg.get("caption") or "").strip()
+    _current_text[0] = text
     voice = None
     if msg.get("voice") or msg.get("audio"):
         try:
@@ -750,7 +754,7 @@ def selftest():
     _last_question[0] = time.time()
     ask("ok")
     check("'ok' after Jarvis proposal -> runs the workflow (dry)", any("facts.yml/dispatches" in p for p in posts))
-    ask("Islami-Waqiat ka yt_long.yml chala do ep 04")
+    ask("Ep4 YouTube par kab jayegi? Abhi upload ke baare mein kya khayal hai?")
     check("upload workflow is NOT started without clear yes", not any("yt_long" in p for p in posts))
     history.clear()
     # voice out
