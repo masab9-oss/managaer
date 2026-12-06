@@ -22,12 +22,14 @@ import bot as B
 
 KEY = os.environ.get("JARVIS_GEMINI_KEY", "").strip()
 GROQ = os.environ.get("GROQ_KEY", "").strip()      # optional backup brain (Groq free tier, official API)
-GROQ_MODELS = ("openai/gpt-oss-120b", "llama-3.3-70b-versatile", "openai/gpt-oss-20b")
-MODELS = ("gemini-flash-latest", "gemini-flash-lite-latest", "gemini-3.8-flash")
+GROQ_MODELS = ("openai/gpt-oss-120b", "llama-3.3-70b-versatile", "moonshotai/kimi-k2-instruct",
+               "openai/gpt-oss-20b", "llama-3.1-8b-instant")
+MODELS = ("gemini-flash-lite-latest", "gemini-flash-latest", "gemini-3.8-flash")
 PRIVATE = "Islami-Waqiat"
 HIST_PATH, MEM_PATH = "jarvis/history.json", "jarvis/memory.md"
 PUBLISH = re.compile(r"yt_|upload|reupload|seerah_fb|fb_post|ep_approve|ep_trim", re.I)
 _limited = [False]
+_told = [False]
 _slow = {}            # model -> time until which we skip it
 history = []          # [{"role": "user"/"model", "text": ..., "at": ...}]
 _last_question = [0.0]  # time Jarvis last ended a reply with a question
@@ -201,7 +203,16 @@ def t_approve_episode(text="theek hai"):
 
 def t_web_search(query):
     body = {"contents": [{"parts": [{"text": query}]}], "tools": [{"google_search": {}}]}
-    return {"answer": _gemini(body) or "search se jawab nahi mila"}
+    ans = _gemini_once(body)
+    if not ans and GROQ:
+        try:
+            ans = B.call("https://api.groq.com/openai/v1/chat/completions",
+                         json.dumps({"model": "groq/compound", "messages": [{"role": "user", "content": query}]}).encode(),
+                         {"Content-Type": "application/json", "Authorization": f"Bearer {GROQ}",
+                          "User-Agent": "manager-bot"}, timeout=60)["choices"][0]["message"]["content"]
+        except Exception as e:  # noqa: BLE001
+            print("groq search", B.err(e))
+    return {"answer": ans or "search se jawab nahi mila"}
 
 
 TOOLS = {
@@ -279,10 +290,9 @@ def _gemini_once(body, raw=False):
                     detail = json.loads(e.read()).get("error", {}).get("message", "")[:300]
                 except Exception:  # noqa: BLE001
                     pass
-            if isinstance(e, urllib.error.HTTPError) and e.code == 429:
-                _limited[0] = True
-            else:
-                _slow[model] = time.time() + 600
+            busy = isinstance(e, urllib.error.HTTPError) and e.code == 429
+            _limited[0] = _limited[0] or busy
+            _slow[model] = time.time() + (120 if busy else 600)
             print(f"gemini {model} {B.err(e)} {time.time() - t0:.1f}s {detail}")
             continue
     return None
@@ -389,6 +399,7 @@ def _groq_text(audio_b64, mime):
 
 
 def _groq_reply(system, text, voice, told):
+    _told[0] = False
     if not GROQ:
         return None
     if voice:
@@ -402,7 +413,7 @@ def _groq_reply(system, text, voice, told):
         text = f"(voice note, Masab ne kaha:) {heard}\n(Pehli line 'Aap ne kaha: ...' likho. Jawab Urdu script mein.)\n{text}"
     tools = [{"type": "function", "function": {"name": d["name"], "description": d["description"],
               "parameters": d.get("parameters", {"type": "object", "properties": {}})}} for d in _decls()]
-    msgs = [{"role": "system", "content": system}]
+    msgs = [{"role": "system", "content": system[:7000]}]   # Groq free tier counts tokens per minute: keep it small
     msgs += [{"role": "assistant" if h["role"] == "model" else "user", "content": h["text"]} for h in history[-12:]]
     msgs.append({"role": "user", "content": text})
     for _ in range(6):
@@ -421,7 +432,7 @@ def _groq_reply(system, text, voice, told):
                 break
             except Exception as e:  # noqa: BLE001
                 print(f"groq {model} {B.err(e)}")
-                _slow[model] = time.time() + 300
+                _slow[model] = time.time() + (90 if getattr(e, "code", 0) == 429 else 300)
         if not r:
             return None
         calls = r.get("tool_calls") or []
@@ -429,7 +440,7 @@ def _groq_reply(system, text, voice, told):
             return (r.get("content") or "").strip() or None
         msgs.append({"role": "assistant", "content": r.get("content") or "", "tool_calls": calls})
         if not told:
-            told = True
+            told = _told[0] = True
             B.say("⏳ Dekh raha hoon...")
         for c in calls:
             try:
@@ -437,7 +448,7 @@ def _groq_reply(system, text, voice, told):
             except ValueError:
                 args = {}
             res = _run_tool(c["function"]["name"], args)
-            msgs.append({"role": "tool", "tool_call_id": c["id"], "content": json.dumps(res, ensure_ascii=False)[:20000]})
+            msgs.append({"role": "tool", "tool_call_id": c["id"], "content": json.dumps(res, ensure_ascii=False)[:6000]})
         tg_action()
     return None
 
@@ -468,7 +479,12 @@ def reply(msg):
     contents.append({"role": "user", "parts": parts})
     tg_action()
     final, system, told = None, _system(), False
-    for _ in range(8):
+    wants_voice = voice is None and re.search(r"voice|awaz|awaaz|aawaz|bol\s*kar|आवाज|आवाज़|वॉइस|वोइस|آواز|وائس", text, re.I)
+    if GROQ:   # Groq first: its free limit is much bigger; Gemini is the backup
+        final = _groq_reply(system, text + ("\n(Masab awaz mein jawab chahta hai: jawab Urdu script mein likho.)"
+                                            if wants_voice else ""), voice, told)
+        told = told or _told[0]
+    for _ in range(0 if final else 8):
         content = _gemini({"systemInstruction": {"parts": [{"text": system}]}, "contents": contents,
                            "tools": [{"functionDeclarations": _decls()}],
                            "generationConfig": {"temperature": 0.4, "maxOutputTokens": 4096}}, raw=True)
@@ -492,15 +508,8 @@ def reply(msg):
         contents.append({"role": "user", "parts": responses})
         tg_action()
     if not final:
-        extra = ""
-        if voice is None and re.search(r"voice|awaz|awaaz|aawaz|bol\s*kar|आवाज|आवाज़|वॉइस|वोइस|آواز|وائس", text, re.I):
-            extra = "\n(Masab awaz mein jawab chahta hai: jawab Urdu script mein likho.)"
-        final = _groq_reply(system, text + extra, voice, told)
-    if not final:
-        B.say("⚠️ Google ki free limit abhi poori ho gayi (ek minute mein ya aaj ke din ki). 1-2 minute baad "
-              "dobara likhein; agar phir bhi na chale to kal subah tak limit wapas aa jayegi. "
-              "Approval ('theek hai') aur tasveerein phir bhi kaam karti hain."
-              + ("" if GROQ else "\n(Backup AI ke liye GROQ_KEY secret abhi nahi laga.)"))
+        B.say("⚠️ Abhi saare free AI (Groq + Google) ki limit poori ho gayi. 1-2 minute baad dobara likhein. "
+              "Approval ('theek hai') aur tasveerein phir bhi kaam karti hain.")
         return True
     B.say(final)
     if voice or re.search(r"voice|awaz|awaaz|aawaz|bol\s*kar|आवाज|आवाज़|वॉइस|वोइस|آواز|وائس", text, re.I):
