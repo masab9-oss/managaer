@@ -704,28 +704,125 @@ def health(alert=True):
 
 
 def selftest():
-    """Run by hand from GitHub (selftest input): checks Gemini + tools without messaging Masab.
-    Prints only timings and errors, never the AI's words (logs are public)."""
-    said = []
+    """Full test of every Jarvis feature, run by hand from GitHub (bot.yml, selftest=yes).
+    Nothing is sent to Masab and nothing is started: GitHub writes/dispatches are only recorded.
+    Prints only PASS/FAIL lines (logs are public)."""
+    global GROQ, KEY
+    said, posts, tools = [], [], []
     B.say = lambda t: said.append(t)
-    health(alert=False)
-    if GROQ:
-        try:
-            req = urllib.request.Request("https://api.groq.com/openai/v1/models",
-                                         headers={"Authorization": f"Bearer {GROQ}", "User-Agent": "manager-bot"})
-            with urllib.request.urlopen(req, timeout=30, context=B.CTX) as r:
-                print("groq models:", sorted(m["id"] for m in json.loads(r.read())["data"]))
-        except Exception as e:  # noqa: BLE001
-            print("groq models", B.err(e))
-    t0 = time.time()
-    reply({"text": "status batao, aur Islami-Waqiat ke aakhri runs"})
-    print(f"selftest: {len(said)} message(s), last {len(said[-1]) if said else 0} chars, {time.time() - t0:.1f}s,",
-          "AI FAILED" if said and said[-1].startswith("⚠️") else "AI OK")
+    B.tg = lambda method, **k: {}
+    real_gh = B.gh
+
+    def dry_gh(path, body=None, method=None, raw=False):
+        if method in ("POST", "PUT", "DELETE", "PATCH"):
+            posts.append(path)
+            return {}
+        return real_gh(path, body, method, raw)
+    B.gh = dry_gh
+    real_run = globals()["_run_tool"]
+
+    def spy(name, args):
+        tools.append(name)
+        return real_run(name, args)
+    globals()["_run_tool"] = spy
+    results = []
+
+    def check(label, ok):
+        results.append(ok)
+        print(("PASS " if ok else "FAIL ") + label)
+
+    def ask(text, **extra):
+        said.clear(); tools.clear(); posts.clear()
+        msg = {"text": text}
+        msg.update(extra)
+        reply(msg)
+        return said[-1] if said else ""
+
+    check("core tools (health)", not health(alert=False))
+    out = ask("status batao")
+    check("text question -> answer with status tool", out and not out.startswith("⚠️") and "status" in tools)
+    out = ask("Ep6 ki kitni tasveerein baqi hain?")
+    check("pictures question -> seerah_missing/pictures tool", ("seerah_missing" in tools or "pictures" in tools)
+          and not out.startswith("⚠️"))
+    history.clear()
+    history.append({"role": "user", "text": "Hairat Facts ki ek nayi video bana do", "at": ""})
+    history.append({"role": "model", "text": "Main facts.yml chala kar Hairat Facts ki nayi video bana doon?", "at": ""})
+    _last_question[0] = time.time()
+    ask("ok")
+    check("'ok' after Jarvis proposal -> runs the workflow (dry)", any("facts.yml/dispatches" in p for p in posts))
+    ask("Islami-Waqiat ka yt_long.yml chala do ep 04")
+    check("upload workflow is NOT started without clear yes", not any("yt_long" in p for p in posts))
+    history.clear()
+    # voice out
     urdu = _urdu_script("Assalam o alaikum Masab bhai, aaj do videos ban gayi hain aur sab theek chal raha hai.")
-    print("selftest urdu script:", "yes" if re.search(r"[\u0600-\u06ff]", urdu) else "NO")
+    check("reply -> Urdu script for voice", bool(re.search(r"[\u0600-\u06ff]", urdu)))
     with tempfile.TemporaryDirectory() as d:
-        ok = _gemini_voice(urdu, os.path.join(d, "t.mp3"))
-        print("selftest charon voice:", "OK" if ok else "FAILED", os.path.getsize(os.path.join(d, "t.mp3")) if ok else "")
+        mp3 = os.path.join(d, "t.mp3")
+        check("voice out: Charon (Gemini TTS)", _gemini_voice(urdu, mp3))
+        edge = os.path.join(d, "e.mp3")
+        r = subprocess.run(["edge-tts", "--voice", "ur-PK-UzmaNeural", "--text", urdu, "--write-media", edge],
+                           capture_output=True, timeout=90)
+        check("voice out backup: Microsoft Urdu", r.returncode == 0 and os.path.exists(edge))
+        q = mp3 if os.path.exists(mp3) else edge
+        if os.path.exists(q):
+            # voice in: a spoken question as if Masab sent a voice note
+            qv = os.path.join(d, "q.mp3")
+            ok = _gemini_voice(_urdu_script("Ep4 ki video ka kya haal hai?"), qv) or subprocess.run(
+                ["edge-tts", "--voice", "ur-PK-AsadNeural", "--text", "ایپیسوڈ چار کی ویڈیو کا کیا حال ہے؟",
+                 "--write-media", qv], capture_output=True, timeout=90).returncode == 0
+            data = base64.b64encode(open(qv, "rb").read()).decode()
+            g = globals()
+            real_vp, real_speak = g["_voice_part"], g["_speak"]
+            spoken = []
+            g["_voice_part"] = lambda m: {"inline_data": {"mime_type": "audio/mp3", "data": data}}
+            g["_speak"] = lambda t: spoken.append(t)
+            out = ask("", voice={"file_id": "x"})
+            check("voice in -> understood and answered", ok and out and not out.startswith("⚠️"))
+            check("voice in -> voice reply sent", bool(spoken))
+            if GROQ:
+                check("voice in backup: Groq Whisper", bool(_groq_text(data, "audio/mp3")))
+            g["_voice_part"], g["_speak"] = real_vp, real_speak
+    # brains: each one alone
+    groq, key = GROQ, KEY
+    GROQ = ""
+    _slow.clear()
+    out = ask("salam, kaise ho?")
+    check("Gemini alone works", out and not out.startswith("⚠️"))
+    GROQ, KEY = groq, ""
+    _slow.clear()
+    out = ask("salam, kaise ho?")
+    check("Groq alone works", out and not out.startswith("⚠️"))
+    GROQ, KEY = groq, key
+    # memory
+    t_remember("selftest note")
+    check("memory save/read", "selftest note" in (_read_local(MEM_PATH) or ""))
+    _write_local(MEM_PATH, (_read_local(MEM_PATH) or "").replace(
+        [l for l in (_read_local(MEM_PATH) or "").splitlines() if "selftest note" in l][0] + "\n", ""))
+    # message routing in bot.py (approval rules, pictures)
+    routed = []
+    real_reply, real_approve = globals()["reply"], B.approve
+    globals()["reply"] = lambda m: routed.append("jarvis")
+    B.approve = lambda t, ep=None: routed.append(f"approve:{ep}")
+
+    def route(**m):
+        routed.clear()
+        B.process([{"message": dict({"chat": {"id": int(B.CHAT) if B.CHAT.lstrip('-').isdigit() else B.CHAT}}, **m)}])
+        return routed[:] + [p for p in posts if "clips.yml" in p]
+    B.main.found = True
+    check("plain 'ok' -> Jarvis, not approval", route(text="ok") == ["jarvis"])
+    check("plain 'theek hai' -> Jarvis, not approval", route(text="theek hai") == ["jarvis"])
+    check("'Ep4 theek hai' -> approval of Ep4", route(text="Ep4 theek hai") == ["approve:4"])
+    check("reply 'theek hai' on a video -> approval", route(text="theek hai",
+          reply_to_message={"video": {"file_id": "v"}}) == ["approve:None"])
+    posts.clear()
+    route(photo=[{"file_id": "p", "file_unique_id": "u", "file_size": 10}])
+    check("picture sent -> saved via clips.yml (dry)", any("clips.yml" in p for p in posts))
+    globals()["reply"], B.approve = real_reply, real_approve
+    posts.clear()
+    B.approve("theek hai", "99")
+    check("approval of a non-waiting episode is refused", not posts)
+    globals()["_run_tool"] = real_run
+    print(f"SELFTEST {sum(results)}/{len(results)} PASS")
 
 
 def tg_action():
