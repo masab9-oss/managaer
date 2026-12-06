@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 import bot as B
 
 KEY = os.environ.get("JARVIS_GEMINI_KEY", "").strip()
-MODELS = ("gemini-flash-latest", "gemini-3.8-flash", "gemini-flash-lite-latest")
+MODELS = ("gemini-flash-latest", "gemini-flash-lite-latest", "gemini-3.8-flash")
 PRIVATE = "Islami-Waqiat"
 HIST_PATH, MEM_PATH = "jarvis/history.json", "jarvis/memory.md"
 PUBLISH = re.compile(r"yt_|upload|reupload|seerah_fb|fb_post|ep_approve|ep_trim", re.I)
@@ -240,12 +240,15 @@ def _decls():
 # ---------------------------------------------------------------- Gemini
 def _gemini(body, raw=False):
     body.setdefault("generationConfig", {"temperature": 0.4, "maxOutputTokens": 4096})
-    data = json.dumps(body).encode()
+    body["generationConfig"]["thinkingConfig"] = {"thinkingLevel": "low"}   # fast replies
     for model in MODELS:
         t0 = time.time()
+        if model.startswith("gemini-flash-lite"):
+            body["generationConfig"].pop("thinkingConfig", None)
+        data = json.dumps(body).encode()
         try:
             r = B.call(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                       data, {"Content-Type": "application/json", "x-goog-api-key": KEY}, timeout=90)
+                       data, {"Content-Type": "application/json", "x-goog-api-key": KEY}, timeout=45)
             content = r["candidates"][0]["content"]
             print(f"gemini {model} ok {time.time() - t0:.1f}s")
             if raw:
