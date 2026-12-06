@@ -431,7 +431,13 @@ def _groq_reply(system, text, voice, told):
                 print(f"groq {model} ok {time.time() - t0:.1f}s")
                 break
             except Exception as e:  # noqa: BLE001
-                print(f"groq {model} {B.err(e)}")
+                detail = ""
+                if isinstance(e, urllib.error.HTTPError):
+                    try:
+                        detail = json.loads(e.read()).get("error", {}).get("message", "")[:200]
+                    except Exception:  # noqa: BLE001
+                        pass
+                print(f"groq {model} {B.err(e)} {detail}")
                 _slow[model] = time.time() + (90 if getattr(e, "code", 0) == 429 else 300)
         if not r:
             return None
@@ -526,6 +532,14 @@ def selftest():
     Prints only timings and errors, never the AI's words (logs are public)."""
     said = []
     B.say = lambda t: said.append(t)
+    if GROQ:
+        try:
+            req = urllib.request.Request("https://api.groq.com/openai/v1/models",
+                                         headers={"Authorization": f"Bearer {GROQ}", "User-Agent": "manager-bot"})
+            with urllib.request.urlopen(req, timeout=30, context=B.CTX) as r:
+                print("groq models:", sorted(m["id"] for m in json.loads(r.read())["data"]))
+        except Exception as e:  # noqa: BLE001
+            print("groq models", B.err(e))
     t0 = time.time()
     reply({"text": "status batao, aur Islami-Waqiat ke aakhri runs"})
     print(f"selftest: {len(said)} message(s), last {len(said[-1]) if said else 0} chars, {time.time() - t0:.1f}s,",
