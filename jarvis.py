@@ -87,6 +87,20 @@ def save_history():
 
 
 # ---------------------------------------------------------------- tools Jarvis can use
+def _repo(r):
+    """Accept 'masab9-oss/Islami-Waqiat', 'islami waqiat', URLs etc. -> bare repo name."""
+    r = (r or PRIVATE).strip().rstrip("/").split("/")[-1].replace(" ", "-")
+    k = re.sub(r"[^a-z0-9]", "", r.lower())
+    return {"islamiwaqiat": PRIVATE, "managaer": "managaer", "manager": "managaer", "newspulse": "newspulse",
+            "halaltrader": "halal-trader"}.get(k, r)
+
+
+def _wf(w):
+    w = (w or "").strip().split("/")[-1]
+    return w if w.endswith((".yml", ".yaml")) else w + ".yml"
+
+
+
 def t_status():
     out = {}
     try:
@@ -337,6 +351,8 @@ Kaam karne ka tareeqa:
   web search). Kabhi mat kaho "Claude se poocho" ya "Claude ke paas jao". Tum khud zimmedar ho.
 - KABHI mat kaho "shuru kar diya/karta hoon" jab tak usi waqt tool se kaam chala na diya ho. Pehle tool chalao, phir batao.
 - Agar tum ne koi kaam karne ki tajweez di aur Masab "ok/haan/theek hai/kar do" kahe, to wohi kaam abhi tools se karo.
+- Kabhi mat kaho "thori der mein update dunga" - tum khud baad mein message nahi bhej sakte. Error aaye to usi waqt
+  doosra tareeqa try karo (list_workflows se sahi naam), phir saaf batao kya hua.
 - Agar koi kaam waqai tumhare tools se mumkin nahi, to saaf batao kya nahi ho saka aur kya mumkin hai; jhoot mat bolo
   ke kaam ho gaya. Kisi run ka natija tab hi batao jab tool se dekh liya ho.
 - Likhne ke kaam (scripts, image prompts, titles, descriptions, Shorts facts, Islami maloomat) tum khud likho.
@@ -465,12 +481,19 @@ def last_was_question(within=900):
 
 
 def _run_tool(name, args):
+    args = dict(args or {})
+    if "repo" in args:
+        args["repo"] = _repo(args["repo"])
+    if args.get("workflow"):
+        args["workflow"] = _wf(args["workflow"])
     fn = TOOLS.get(name, (None,))[0]
     print("tool:", name)
     try:
         return fn(**(args or {})) if fn else {"error": "aisa tool nahi hai"}
     except urllib.error.HTTPError as e:
-        return {"error": f"GitHub error {e.code}"}
+        print("tool error", name, args.get("repo"), args.get("workflow") or args.get("path"), e.code)
+        hint = " (repo ya workflow ka naam galat; list_workflows se sahi file naam dekho)" if e.code == 404 else ""
+        return {"error": f"GitHub error {e.code}{hint}"}
     except Exception as e:  # noqa: BLE001
         return {"error": type(e).__name__ + ": " + str(e)[:200]}
 
