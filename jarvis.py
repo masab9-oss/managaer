@@ -240,7 +240,7 @@ def t_seerah_missing(ep):
             "prompts_file": f"long/prompts/ep{n}-prompts/ep{n}_image_prompts.md"}
 
 
-def _unplaced_pictures(days=4):
+def _unplaced_pictures(days=2):
     """Pictures Masab sent (library/clips) that no episode map uses yet."""
     used = set()
     for f in B.gh(f"{PRIVATE}/contents/long"):
