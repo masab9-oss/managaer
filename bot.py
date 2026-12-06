@@ -348,12 +348,38 @@ def process(updates):
         except Exception as e:  # noqa: BLE001
             say(f"⚠️ Kuch garbar hui: {type(e).__name__}")
     if media:
-        try:
-            gh(f"{VIDEO_REPO}/actions/workflows/clips.yml/dispatches",
-               {"ref": "main", "inputs": {"files": json.dumps(media)}}, "POST")
-            say(f"🎞 {len(media)} clip/tasveer mil gayi. Library mein save kar ke check kar raha hoon, 3-5 minute mein report yahin aaye gi.")
-        except Exception as e:  # noqa: BLE001
-            say(f"⚠️ Clips save nahi ho sakin ({err(e)}).")
+        MEDIA_Q.extend(media)
+        MEDIA_T[0] = time.time()
+
+
+# Pictures wait here and go to clips.yml in ONE batch. GitHub keeps only one waiting run per
+# concurrency group and CANCELS the others, so sending an album as several quick dispatches lost
+# pictures (6 Dec). Now: wait until no new picture for 20 s and no clips run is waiting, then send all.
+MEDIA_Q, MEDIA_T = [], [0.0]
+
+
+def flush_media(force=False):
+    if not MEDIA_Q:
+        return
+    if not force and time.time() - MEDIA_T[0] < 20:
+        return
+    try:
+        for st in ("queued", "pending", "waiting", "requested"):
+            if gh(f"{VIDEO_REPO}/actions/workflows/clips.yml/runs?status={st}&per_page=1").get("total_count"):
+                print("clips run waiting, holding", len(MEDIA_Q))
+                return
+    except Exception as e:  # noqa: BLE001
+        print("clips status check failed:", err(e))
+    batch = MEDIA_Q[:250]
+    try:
+        gh(f"{VIDEO_REPO}/actions/workflows/clips.yml/dispatches",
+           {"ref": "main", "inputs": {"files": json.dumps(batch)}}, "POST")
+        del MEDIA_Q[:len(batch)]
+        pics = sum(1 for m in batch if m["ext"] == "jpg")
+        say(f"🎞 {len(batch)} cheezen mil gayin ({pics} tasveerein, {len(batch) - pics} clips). Library mein save ho rahi hain; "
+            "3-5 minute mein report yahin aayegi.")
+    except Exception as e:  # noqa: BLE001
+        print("clips dispatch failed:", err(e))   # stays in the queue, tried again next round
 
 
 def main():
@@ -378,7 +404,7 @@ def main():
                 print("health check crashed:", type(e).__name__)
     offset, handled = None, 0
     while True:
-        wait = max(0, min(50, int(end - time.time()))) if minutes else 0
+        wait = max(0, min(10 if MEDIA_Q else 50, int(end - time.time()))) if minutes else 0
         params = {"timeout": wait, "allowed_updates": '["message"]'}
         if offset:
             params["offset"] = offset
@@ -393,10 +419,19 @@ def main():
             offset = updates[-1]["update_id"] + 1
             tg("getUpdates", offset=offset, timeout=0)  # mark as read first: no double actions
             process(updates)
+            if not minutes:
+                flush_media(force=True)
             handled += len(updates)
             if jarvis.enabled():
                 jarvis.save_history()
+        flush_media(force=time.time() >= end)
         if time.time() >= end:
+            if MEDIA_Q:          # never leave pictures behind when this listener stops
+                for _ in range(45):
+                    flush_media(force=True)
+                    if not MEDIA_Q:
+                        break
+                    time.sleep(10)
             break
     print(f"handled {handled} message(s)")
     return 0

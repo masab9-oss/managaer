@@ -819,8 +819,11 @@ def selftest():
     check("reply 'theek hai' on a video -> approval", route(text="theek hai",
           reply_to_message={"video": {"file_id": "v"}}) == ["approve:None"])
     posts.clear()
-    route(photo=[{"file_id": "p", "file_unique_id": "u", "file_size": 10}])
-    check("picture sent -> saved via clips.yml (dry)", any("clips.yml" in p for p in posts))
+    for k in range(3):   # an album arriving in 3 separate batches must go out as ONE dispatch
+        route(photo=[{"file_id": f"p{k}", "file_unique_id": f"u{k}", "file_size": 10}])
+    B.flush_media(force=True)
+    check("album of pictures -> ONE clips.yml dispatch, none lost (dry)",
+          sum("clips.yml" in p for p in posts) == 1 and not B.MEDIA_Q)
     globals()["reply"], B.approve = real_reply, real_approve
     posts.clear()
     B.approve("theek hai", "99")
