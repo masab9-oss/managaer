@@ -280,8 +280,6 @@ def handle(text):
     words = re.findall(r"[\w؀-ۿऀ-ॿ]+", t)
     if not t or has(t, "/start", "help", "madad", "مدد", "मदद"):
         say(HELP)
-    elif any(w in APPROVE_W for w in words) and len(words) <= 6:
-        approve(text)
     elif has(t, "trend", "ट्रेंड", "ٹرینڈ"):
         trending()
     elif has(t, "video", "ویڈیو", "वीडियो", "विडियो"):
@@ -332,15 +330,16 @@ def process(updates):
                 continue
             t = text.lower().strip()
             words = re.findall(r"[\w\u0600-\u06ff\u0900-\u097f]+", t)
-            # only a pure approval ("theek hai", "ok ji", "approve") counts; anything else goes to Jarvis
-            short_ok = (any(w in APPROVE_W for w in words) and len(words) <= 4
-                        and all(w in APPROVE_W | APPROVE_FILL for w in words))
-            if jarvis.enabled():
-                # 'theek hai' after a video = approval, exactly as before; but if Jarvis just asked
-                # a question, the 'ok' is an answer to Jarvis, so Jarvis decides.
-                if short_ok and not jarvis.last_was_question():
-                    approve(text)
-                elif text or msg.get("voice") or msg.get("audio"):
+            # Approval ONLY when it clearly points at an episode: a reply to the draft video message,
+            # or the episode named ("Ep4 theek hai"). A plain "ok" in chat is never an approval.
+            ok_word = any(w in APPROVE_W for w in words)
+            rep = msg.get("reply_to_message") or {}
+            rep_video = bool(rep.get("video") or rep.get("document") or rep.get("animation"))
+            named = re.search(r"(?:ep|episode|qist|qisat|kist|ایپی|قسط|एपिसोड|क़िस्त|किस्त)\s*0?(\d{1,2})", t)
+            if ok_word and (rep_video or named) and len(words) <= 8:
+                approve(text, named.group(1) if named else None)
+            elif jarvis.enabled():
+                if text or msg.get("voice") or msg.get("audio"):
                     jarvis.reply(msg)
             elif text:
                 handle(text)

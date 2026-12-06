@@ -199,7 +199,9 @@ def t_remember(note):
 
 
 def t_approve_episode(ep=""):
-    B.approve("theek hai", ep or None)
+    if not str(ep).strip().isdigit():
+        return {"error": "Qist ka number zaroori hai. Masab se poocho kaun si qist (masalan 'Ep4 theek hai')."}
+    B.approve("theek hai", ep)
     return {"ok": True, "note": "Approval save ho gayi aur Masab ko confirmation chala gaya."}
 
 
@@ -235,11 +237,11 @@ TOOLS = {
     "remember": (t_remember, "Koi baat hamesha ke liye yaad rakhna (Masab ki pasand, faisle, hidayat).",
                  {"note": "string"}),
     "approve_episode": (t_approve_episode, "Masab ne Telegram par bheji gayi nayi Seerah qist ki video "
-                        "approve ki (sirf jab wo saaf video ki manzoori de). ep = qist number jaise '04' (agar pata ho).",
+                        "approve ki. SIRF jab Masab saaf kahe ke falan qist (number ke saath) theek hai; sirf 'ok' approval NAHI hai.",
                         {"ep": "string"}),
     "web_search": (t_web_search, "Internet par taaza maloomat dhoondna (Google).", {"query": "string"}),
 }
-REQUIRED = {"list_runs": ["repo"], "list_workflows": ["repo"], "run_workflow": ["repo", "workflow"],
+REQUIRED = {"approve_episode": ["ep"], "list_runs": ["repo"], "list_workflows": ["repo"], "run_workflow": ["repo", "workflow"],
             "run_log": ["repo", "run_id"], "list_files": ["repo"], "read_file": ["repo", "path"],
             "write_file": ["repo", "path", "content"], "remember": ["note"], "web_search": ["query"]}
 
