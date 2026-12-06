@@ -371,6 +371,11 @@ def main():
     import jarvis
     if jarvis.enabled() and GH and OWNER:
         jarvis.load_history()
+        if minutes:
+            try:
+                jarvis.health()
+            except Exception as e:  # noqa: BLE001
+                print("health check crashed:", type(e).__name__)
     offset, handled = None, 0
     while True:
         wait = max(0, min(50, int(end - time.time()))) if minutes else 0

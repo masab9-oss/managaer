@@ -16,7 +16,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import bot as B
 
@@ -230,8 +230,38 @@ def t_seerah_missing(ep):
     mp = json.loads(mtxt) if mtxt else {}
     miss = [{"beat": i, "picture_needed": b["visual"].get("need") or b["visual"].get("prompt", "")[:120]}
             for i, b in enumerate(beats, 1) if b["visual"]["type"] == "ai" and str(i) not in mp]
-    return {"episode": n, "beats": len(beats), "missing_pictures": miss,
-            "ready_to_build": not miss, "prompts_file": f"long/prompts/ep{n}-prompts/ep{n}_image_prompts.md"}
+    waiting = _unplaced_pictures()
+    return {"episode": n, "beats": len(beats), "pictures_placed": len(mp), "missing_pictures": miss,
+            "ready_to_build": not miss,
+            "received_but_not_placed_yet": waiting,
+            "note": ("Masab ki bheji hui tasveerein pehle library/clips mein save hoti hain (received_but_not_placed_yet), "
+                     "phir Claude ki check unhein sahi beat par lagati hai. Agar received_but_not_placed_yet mein tasveerein "
+                     "hain to Masab ko kaho 'mil gayi hain, beat par lagna baqi hai' - kabhi mat kaho ke nahi mili."),
+            "prompts_file": f"long/prompts/ep{n}-prompts/ep{n}_image_prompts.md"}
+
+
+def _unplaced_pictures(days=4):
+    """Pictures Masab sent (library/clips) that no episode map uses yet."""
+    used = set()
+    for f in B.gh(f"{PRIVATE}/contents/long"):
+        if re.fullmatch(r"ep\d\d_map\.json", f["name"]):
+            txt, _ = _get(PRIVATE, f"long/{f['name']}")
+            for v in json.loads(txt or "{}").values():
+                used.add(v["src"] if isinstance(v, dict) else v)
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y%m%d")
+    clips = [f"library/clips/{c['name']}" for c in B.gh(f"{PRIVATE}/contents/library/clips")
+             if c["name"][:8].isdigit() and c["name"][:8] >= since and c["name"].lower().endswith((".jpg", ".png"))]
+    new = [c for c in clips if c not in used]
+    by_day = {}
+    for c in new:
+        d = c.split("/")[-1][:8]
+        by_day[d] = by_day.get(d, 0) + 1
+    return {"count": len(new), "by_day": by_day}
+
+
+def t_pictures():
+    """How many pictures arrived recently and how many are still waiting to be placed."""
+    return _unplaced_pictures()
 
 
 def t_web_search(query):
@@ -270,6 +300,7 @@ TOOLS = {
                         {"ep": "string"}),
     "seerah_missing": (t_seerah_missing, "Seerah qist ki kaun si tasveerein abhi baqi hain (video banne se pehle).",
                        {"ep": "string"}),
+    "pictures": (t_pictures, "Masab ki bheji tasveerein: kitni aayi aur kitni abhi kisi qist mein lagni baqi hain.", {}),
     "web_search": (t_web_search, "Internet par taaza maloomat dhoondna (Google).", {"query": "string"}),
 }
 REQUIRED = {"approve_episode": ["ep"], "seerah_missing": ["ep"], "list_runs": ["repo"], "list_workflows": ["repo"], "run_workflow": ["repo", "workflow"],
@@ -639,11 +670,45 @@ def reply(msg):
     return True
 
 
+HEALTH = [("status", {}), ("list_runs", {"repo": "Islami-Waqiat"}), ("list_workflows", {"repo": "Islami-Waqiat"}),
+          ("list_files", {"repo": "Islami-Waqiat", "path": "long"}), ("read_file", {"repo": "Islami-Waqiat", "path": "long/ep04.json"}),
+          ("seerah_missing", {"ep": "04"}), ("pictures", {})]
+NEEDED_WF = ("ep_build.yml", "ep_trim.yml", "ep_approve.yml", "yt_long.yml", "make.yml", "facts.yml", "clips.yml", "notify.yml")
+
+
+def health(alert=True):
+    """Check every core tool for real (no AI involved). Alert Masab on Telegram once a day if something breaks."""
+    bad = []
+    for name, args in HEALTH:
+        res = _run_tool(name, args)
+        if isinstance(res, dict) and res.get("error"):
+            bad.append(f"{name}: {res['error'][:80]}")
+    try:
+        have = {w["file"] for w in t_list_workflows(PRIVATE)}
+        bad += [f"workflow missing: {w}" for w in NEEDED_WF if w not in have]
+    except Exception as e:  # noqa: BLE001
+        bad.append(f"workflows: {B.err(e)}")
+    for k, model in (("GROQ_KEY", GROQ), ("JARVIS_GEMINI_KEY", KEY)):
+        if not model:
+            bad.append(f"secret {k} khaali")
+    print("health:", "OK" if not bad else f"{len(bad)} problem(s)")
+    for b in bad:
+        print("  -", b)
+    flag = os.path.join(DATA_DIR, "health_alert_day")
+    today = datetime.now(B.PKT).strftime("%Y-%m-%d")
+    if bad and alert and _read_local(flag) != today:
+        _write_local(flag, today)
+        B.say("⚠️ Jarvis self-check: kuch tools kaam nahi kar rahe:\n" + "\n".join("• " + b for b in bad[:8])
+              + "\nClaude ko bata dein (ye message din mein ek dafa aata hai).")
+    return bad
+
+
 def selftest():
     """Run by hand from GitHub (selftest input): checks Gemini + tools without messaging Masab.
     Prints only timings and errors, never the AI's words (logs are public)."""
     said = []
     B.say = lambda t: said.append(t)
+    health(alert=False)
     if GROQ:
         try:
             req = urllib.request.Request("https://api.groq.com/openai/v1/models",
