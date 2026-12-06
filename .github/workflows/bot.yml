@@ -23,7 +23,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Voice tool
-        run: pip install -q edge-tts || true
+        run: |
+          pip install -q edge-tts || true
+          which ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg) || true
       - name: Listen to Telegram (about 55 minutes, replies in seconds)
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}

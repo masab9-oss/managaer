@@ -356,14 +356,73 @@ def _voice_part(msg):
     return {"inline_data": {"mime_type": mime, "data": base64.b64encode(audio).decode()}}
 
 
+TTS_MODELS = ("gemini-3.1-flash-tts-preview", "gemini-2.5-flash-preview-tts")
+
+
+def _urdu_script(text):
+    """Roman Urdu / mixed reply -> short natural spoken Urdu in Urdu script (so the voice pronounces it right)."""
+    ask = ("Neeche wale jawab ko qudrati bol-chaal ki Urdu mein, sirf Urdu script (اردو) mein likho, jaise koi "
+           "dost awaz mein bata raha ho. Emoji, links, nishaan, lists hata do. Zyada se zyada 90 alfaaz. "
+           "Sirf Urdu text do, aur kuch nahi.\n\n" + text[:3000])
+    out = None
+    if GROQ:
+        for model in GROQ_MODELS:
+            try:
+                out = B.call("https://api.groq.com/openai/v1/chat/completions",
+                             json.dumps({"model": model, "messages": [{"role": "user", "content": ask}],
+                                         "temperature": 0.3, "max_tokens": 1500}).encode(),
+                             {"Content-Type": "application/json", "Authorization": f"Bearer {GROQ}",
+                              "User-Agent": "manager-bot"}, timeout=40)["choices"][0]["message"]["content"]
+                break
+            except Exception as e:  # noqa: BLE001
+                print("urdu script groq", model, B.err(e))
+    if not out and KEY:
+        out = _gemini_once({"contents": [{"parts": [{"text": ask}]}]})
+    return (out or text).strip()
+
+
+def _gemini_voice(urdu, mp3):
+    """Same warm Charon voice as the Seerah videos (Gemini TTS). False if the free limit is out."""
+    if not KEY:
+        return False
+    style = "Read this in a warm, natural, friendly Pakistani Urdu voice, like a helpful friend talking:\n\n"
+    for model in TTS_MODELS:
+        body = {"contents": [{"parts": [{"text": style + urdu}]}],
+                "generationConfig": {"responseModalities": ["AUDIO"], "speechConfig": {
+                    "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": "Charon"}}}}}
+        try:
+            r = B.call(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                       json.dumps(body).encode(), {"Content-Type": "application/json", "x-goog-api-key": KEY},
+                       timeout=90)
+            pcm = base64.b64decode(r["candidates"][0]["content"]["parts"][0]["inlineData"]["data"])
+        except Exception as e:  # noqa: BLE001
+            print("gemini voice", model, B.err(e))
+            continue
+        if len(pcm) < 24000:
+            continue
+        with open(mp3 + ".pcm", "wb") as f:
+            f.write(pcm)
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "s16le", "-ar", "24000", "-ac", "1", "-i", mp3 + ".pcm",
+                        "-b:a", "64k", mp3], check=True, timeout=60)
+        print("voice: gemini", model)
+        return True
+    return False
+
+
 def _speak(text):
-    """Send a voice note (Microsoft Urdu voice via edge-tts, free). Silently skip if not available."""
-    clean = re.sub(r"[*_`#>\[\]]", "", text)[:1500]
+    """Voice note reply: text -> Urdu script -> Charon (Gemini TTS); backup Microsoft Urdu voice."""
+    try:
+        B.tg("sendChatAction", chat_id=B.CHAT, action="record_voice")
+    except Exception:  # noqa: BLE001
+        pass
+    urdu = re.sub(r"[*_`#>\[\]]", "", _urdu_script(text))[:1500]
     try:
         with tempfile.TemporaryDirectory() as d:
             mp3 = os.path.join(d, "reply.mp3")
-            subprocess.run(["edge-tts", "--voice", "ur-PK-UzmaNeural", "--text", clean, "--write-media", mp3],
-                           check=True, timeout=90, capture_output=True)
+            if not _gemini_voice(urdu, mp3):
+                subprocess.run(["edge-tts", "--voice", "ur-PK-UzmaNeural", "--rate=-5%", "--text", urdu,
+                                "--write-media", mp3], check=True, timeout=90, capture_output=True)
+                print("voice: edge")
             subprocess.run(["curl", "-s", "-o", "/dev/null", "-F", f"chat_id={B.CHAT}", "-F", f"voice=@{mp3}",
                             f"https://api.telegram.org/bot{B.TG}/sendVoice"], check=True, timeout=90)
     except Exception as e:  # noqa: BLE001
@@ -542,7 +601,12 @@ def selftest():
     t0 = time.time()
     reply({"text": "status batao, aur Islami-Waqiat ke aakhri runs"})
     print(f"selftest: {len(said)} message(s), last {len(said[-1]) if said else 0} chars, {time.time() - t0:.1f}s,",
-          "AI FAILED" if said and said[-1].startswith("⚠️ Abhi mera AI") else "AI OK")
+          "AI FAILED" if said and said[-1].startswith("⚠️") else "AI OK")
+    urdu = _urdu_script("Assalam o alaikum Masab bhai, aaj do videos ban gayi hain aur sab theek chal raha hai.")
+    print("selftest urdu script:", "yes" if re.search(r"[\u0600-\u06ff]", urdu) else "NO")
+    with tempfile.TemporaryDirectory() as d:
+        ok = _gemini_voice(urdu, os.path.join(d, "t.mp3"))
+        print("selftest charon voice:", "OK" if ok else "FAILED", os.path.getsize(os.path.join(d, "t.mp3")) if ok else "")
 
 
 def tg_action():
