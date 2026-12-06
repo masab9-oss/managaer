@@ -234,7 +234,7 @@ def t_seerah_missing(ep):
     miss = [{"beat": i, "picture_needed": b["visual"].get("need") or b["visual"].get("prompt", "")[:120]}
             for i, b in enumerate(beats, 1) if b["visual"]["type"] == "ai" and str(i) not in mp]
     waiting = _unplaced_pictures()
-    return {"episode": n, "beats": len(beats), "pictures_placed": len(mp), "missing_pictures": miss,
+    return {"episode": n, "beats": len(beats), "pictures_placed": sum(1 for k in mp if int(k) <= len(beats)), "missing_pictures": miss,
             "ready_to_build": not miss,
             "received_but_not_placed_yet": waiting,
             "note": ("Masab ki bheji hui tasveerein pehle library/clips mein save hoti hain (received_but_not_placed_yet), "
@@ -260,6 +260,46 @@ def _unplaced_pictures(days=2):
         d = c.split("/")[-1][:8]
         by_day[d] = by_day.get(d, 0) + 1
     return {"count": len(new), "by_day": by_day}
+
+
+PIC_Q = re.compile(r"tasv?ee?r|tasw?ee?r|tasvir|pic|photo|image|clip|تصویر|تصاویر|तस्वीर|तसवीर|फोटो|पिक", re.I)
+
+
+def picture_report():
+    """The ONE source of truth for picture questions: built by code from the repo, never by the AI."""
+    try:
+        files = [f["name"] for f in B.gh(f"{PRIVATE}/contents/long")]
+        rel = {a["name"] for a in B.gh(f"{PRIVATE}/releases/tags/seerah").get("assets", [])}
+    except Exception as e:  # noqa: BLE001
+        return f"⚠️ Abhi GitHub se tasveeron ki list nahi mil saki ({B.err(e)}). Thori der baad poochein."
+    lines = ["🖼 Tasveeron ka haal (seedha GitHub se, abhi):"]
+    for name in sorted(files):
+        m = re.fullmatch(r"ep(\d\d)\.json", name)
+        if not m:
+            continue
+        n = m.group(1)
+        if f"ep{n}.mp4" in rel:
+            continue                       # already approved / uploaded: no pictures needed
+        r = t_seerah_missing(n)
+        if "error" in r:
+            continue
+        need = r["pictures_placed"] + len(r["missing_pictures"])
+        miss = [str(x["beat"]) for x in r["missing_pictures"]]
+        state = "✅ saari lag gayin" if not miss else "baqi beats: " + ", ".join(miss)
+        draft = " (video ban chuki, aap ki approval ka intezar)" if f"ep{n}_draft.mp4" in rel else ""
+        lines.append(f"• Ep{int(n)}: {r['pictures_placed']}/{need} tasveerein lagi hui, {state}{draft}")
+    try:
+        busy = sum(B.gh(f"{PRIVATE}/actions/workflows/clips.yml/runs?status={st}&per_page=1").get("total_count", 0)
+                   for st in ("queued", "in_progress"))
+    except Exception:  # noqa: BLE001
+        busy = 0
+    if busy or getattr(B, "MEDIA_Q", None):
+        lines.append("⏳ Aap ki bheji kuch tasveerein abhi save ho rahi hain; save hote hi report aayegi. Dobara bhejne ki zaroorat nahi.")
+    w = _unplaced_pictures().get("count", 0)
+    if w and any("baqi beats" in l for l in lines):
+        lines.append(f"📥 Library mein {w} aisi tasveerein bhi hain jo abhi kisi beat par nahi lagin. Agar baqi beat ki tasveer "
+                     "in mein hai to Claude ki check laga degi.")
+    return "\n".join(lines)
 
 
 def t_pictures():
@@ -303,7 +343,8 @@ TOOLS = {
                         {"ep": "string"}),
     "seerah_missing": (t_seerah_missing, "Seerah qist ki kaun si tasveerein abhi baqi hain (video banne se pehle).",
                        {"ep": "string"}),
-    "pictures": (t_pictures, "Masab ki bheji tasveerein: kitni aayi aur kitni abhi kisi qist mein lagni baqi hain.", {}),
+    "pictures": (lambda: {"answer_text": picture_report(), "note": "Ye text BILKUL waisa hi Masab ko bhejo, apni taraf se koi ginti mat badlo ya jodo."},
+                 "Tasveeron ka haal (har qist ki lagi/baqi tasveerein). Is ka answer_text hi jawab hai.", {}),
     "web_search": (t_web_search, "Internet par taaza maloomat dhoondna (Google).", {"query": "string"}),
 }
 REQUIRED = {"approve_episode": ["ep"], "seerah_missing": ["ep"], "list_runs": ["repo"], "list_workflows": ["repo"], "run_workflow": ["repo", "workflow"],
@@ -393,6 +434,8 @@ Kaam karne ka tareeqa:
   Islami baaton mein sirf sahih, mashhoor riwayat; shak ho to bata do.
 - Tools kam se kam chalao (free limit choti hai): ek sawal ke liye aam taur par 1-2 tool kaafi hain.
   Seedhi baat-cheet ya salam ka jawab bina tool ke do.
+- Tasveeron ki ginti KABHI khud mat banao. Sirf `pictures` tool ka answer_text bhejo. Masab se tasveerein dobara
+  bhejne ko kabhi mat kaho jab tak answer_text na kahe.
 - Masab ki koi nayi pasand, faisla ya hidayat ho to `remember` tool se yaad rakho.
 - Lambe kaam (video build/upload) GitHub par chalte hain; shuru kar ke batao ke kitni der lagegi aur natija Telegram
   par khud aa jayega.
@@ -609,6 +652,13 @@ def reply(msg):
     """Answer one Telegram message (text or voice) with tools. Returns True if handled."""
     text = (msg.get("text") or msg.get("caption") or "").strip()
     _current_text[0] = text
+    if text and PIC_Q.search(text) and len(text) < 300:
+        rep = picture_report()
+        B.say(rep)
+        stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        history.append({"role": "user", "text": text, "at": stamp})
+        history.append({"role": "model", "text": rep, "at": stamp})
+        return True
     voice = None
     if msg.get("voice") or msg.get("audio"):
         try:

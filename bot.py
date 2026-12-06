@@ -376,8 +376,8 @@ def flush_media(force=False):
            {"ref": "main", "inputs": {"files": json.dumps(batch)}}, "POST")
         del MEDIA_Q[:len(batch)]
         pics = sum(1 for m in batch if m["ext"] == "jpg")
-        say(f"🎞 {len(batch)} cheezen mil gayin ({pics} tasveerein, {len(batch) - pics} clips). Library mein save ho rahi hain; "
-            "3-5 minute mein report yahin aayegi.")
+        what = f"{pics} tasveerein" + (f" aur {len(batch) - pics} video clips" if len(batch) > pics else "")
+        say(f"🖼 {what} mil gayin. Save ho rahi hain, 3-5 minute mein report yahin aayegi. Dobara bhejne ki zaroorat nahi.")
     except Exception as e:  # noqa: BLE001
         print("clips dispatch failed:", err(e))   # stays in the queue, tried again next round
 
