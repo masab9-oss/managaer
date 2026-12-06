@@ -21,6 +21,8 @@ from datetime import datetime, timezone
 import bot as B
 
 KEY = os.environ.get("JARVIS_GEMINI_KEY", "").strip()
+GROQ = os.environ.get("GROQ_KEY", "").strip()      # optional backup brain (Groq free tier, official API)
+GROQ_MODELS = ("openai/gpt-oss-120b", "llama-3.3-70b-versatile", "openai/gpt-oss-20b")
 MODELS = ("gemini-flash-latest", "gemini-flash-lite-latest", "gemini-3.8-flash")
 PRIVATE = "Islami-Waqiat"
 HIST_PATH, MEM_PATH = "jarvis/history.json", "jarvis/memory.md"
@@ -242,7 +244,7 @@ def _decls():
 # ---------------------------------------------------------------- Gemini
 def _gemini(body, raw=False):
     out = _gemini_once(body, raw)
-    if out is None and _limited[0]:
+    if out is None and _limited[0] and not GROQ:
         print("all models rate-limited, waiting 40s")
         tg_action()
         time.sleep(40)
@@ -363,6 +365,83 @@ def last_was_question(within=900):
     return time.time() - _last_question[0] < within
 
 
+def _run_tool(name, args):
+    fn = TOOLS.get(name, (None,))[0]
+    print("tool:", name)
+    try:
+        return fn(**(args or {})) if fn else {"error": "aisa tool nahi hai"}
+    except urllib.error.HTTPError as e:
+        return {"error": f"GitHub error {e.code}"}
+    except Exception as e:  # noqa: BLE001
+        return {"error": type(e).__name__ + ": " + str(e)[:200]}
+
+
+def _groq_text(audio_b64, mime):
+    """Voice note -> text with Groq Whisper (backup when Gemini is out)."""
+    with tempfile.TemporaryDirectory() as d:
+        fp = os.path.join(d, "v.ogg" if "ogg" in mime else "v.mp3")
+        with open(fp, "wb") as f:
+            f.write(base64.b64decode(audio_b64))
+        r = subprocess.run(["curl", "-s", "-H", f"Authorization: Bearer {GROQ}", "-F", f"file=@{fp}",
+                            "-F", "model=whisper-large-v3", "https://api.groq.com/openai/v1/audio/transcriptions"],
+                           capture_output=True, timeout=90, text=True)
+    return json.loads(r.stdout or "{}").get("text", "").strip()
+
+
+def _groq_reply(system, text, voice, told):
+    if not GROQ:
+        return None
+    if voice:
+        try:
+            heard = _groq_text(voice["inline_data"]["data"], voice["inline_data"]["mime_type"])
+        except Exception as e:  # noqa: BLE001
+            print("groq whisper", type(e).__name__)
+            heard = ""
+        if not heard:
+            return None
+        text = f"(voice note, Masab ne kaha:) {heard}\n(Pehli line 'Aap ne kaha: ...' likho. Jawab Urdu script mein.)\n{text}"
+    tools = [{"type": "function", "function": {"name": d["name"], "description": d["description"],
+              "parameters": d.get("parameters", {"type": "object", "properties": {}})}} for d in _decls()]
+    msgs = [{"role": "system", "content": system}]
+    msgs += [{"role": "assistant" if h["role"] == "model" else "user", "content": h["text"]} for h in history[-12:]]
+    msgs.append({"role": "user", "content": text})
+    for _ in range(6):
+        r = None
+        for model in GROQ_MODELS:
+            if time.time() < _slow.get(model, 0):
+                continue
+            t0 = time.time()
+            try:
+                r = B.call("https://api.groq.com/openai/v1/chat/completions",
+                           json.dumps({"model": model, "messages": msgs, "tools": tools, "temperature": 0.4,
+                                       "max_tokens": 3000}).encode(),
+                           {"Content-Type": "application/json", "Authorization": f"Bearer {GROQ}",
+                            "User-Agent": "manager-bot"}, timeout=60)["choices"][0]["message"]
+                print(f"groq {model} ok {time.time() - t0:.1f}s")
+                break
+            except Exception as e:  # noqa: BLE001
+                print(f"groq {model} {B.err(e)}")
+                _slow[model] = time.time() + 300
+        if not r:
+            return None
+        calls = r.get("tool_calls") or []
+        if not calls:
+            return (r.get("content") or "").strip() or None
+        msgs.append({"role": "assistant", "content": r.get("content") or "", "tool_calls": calls})
+        if not told:
+            told = True
+            B.say("⏳ Dekh raha hoon...")
+        for c in calls:
+            try:
+                args = json.loads(c["function"].get("arguments") or "{}")
+            except ValueError:
+                args = {}
+            res = _run_tool(c["function"]["name"], args)
+            msgs.append({"role": "tool", "tool_call_id": c["id"], "content": json.dumps(res, ensure_ascii=False)[:20000]})
+        tg_action()
+    return None
+
+
 def reply(msg):
     """Answer one Telegram message (text or voice) with tools. Returns True if handled."""
     text = (msg.get("text") or msg.get("caption") or "").strip()
@@ -405,14 +484,7 @@ def reply(msg):
             B.say("⏳ Dekh raha hoon...")
         responses = []
         for c in calls:
-            fn = TOOLS.get(c.get("name"), (None,))[0]
-            print("tool:", c.get("name"))
-            try:
-                res = fn(**(c.get("args") or {})) if fn else {"error": "aisa tool nahi hai"}
-            except urllib.error.HTTPError as e:
-                res = {"error": f"GitHub error {e.code}"}
-            except Exception as e:  # noqa: BLE001
-                res = {"error": type(e).__name__ + ": " + str(e)[:200]}
+            res = _run_tool(c.get("name"), c.get("args"))
             fr = {"name": c.get("name"), "response": {"result": res}}
             if c.get("id"):
                 fr["id"] = c["id"]
@@ -420,9 +492,15 @@ def reply(msg):
         contents.append({"role": "user", "parts": responses})
         tg_action()
     if not final:
+        extra = ""
+        if voice is None and re.search(r"voice|awaz|awaaz|aawaz|bol\s*kar|आवाज|आवाज़|वॉइस|वोइस|آواز|وائس", text, re.I):
+            extra = "\n(Masab awaz mein jawab chahta hai: jawab Urdu script mein likho.)"
+        final = _groq_reply(system, text + extra, voice, told)
+    if not final:
         B.say("⚠️ Google ki free limit abhi poori ho gayi (ek minute mein ya aaj ke din ki). 1-2 minute baad "
               "dobara likhein; agar phir bhi na chale to kal subah tak limit wapas aa jayegi. "
-              "Approval ('theek hai') aur tasveerein phir bhi kaam karti hain.")
+              "Approval ('theek hai') aur tasveerein phir bhi kaam karti hain."
+              + ("" if GROQ else "\n(Backup AI ke liye GROQ_KEY secret abhi nahi laga.)"))
         return True
     B.say(final)
     if voice or re.search(r"voice|awaz|awaaz|aawaz|bol\s*kar|आवाज|आवाज़|वॉइस|वोइस|آواز|وائس", text, re.I):
