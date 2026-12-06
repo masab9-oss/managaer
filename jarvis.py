@@ -297,14 +297,14 @@ def _gemini_once(body, raw=False):
     return None
 
 
-def _system():
+def _system(short=False):
     try:
         mem, _ = _get(PRIVATE, MEM_PATH, DATA)
     except Exception:  # noqa: BLE001
         mem = None
     try:
         with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "MEMORY.md"), encoding="utf-8") as f:
-            project = f.read()[-16000:]
+            project = f.read()[-(2500 if short else 16000):]
     except OSError:
         project = ""
     now = datetime.now(B.PKT).strftime("%A %d %b %Y, %I:%M %p")
@@ -471,8 +471,8 @@ def _groq_reply(system, text, voice, told):
         text = f"(voice note, Masab ne kaha:) {heard}\n(Pehli line 'Aap ne kaha: ...' likho. Jawab Urdu script mein.)\n{text}"
     tools = [{"type": "function", "function": {"name": d["name"], "description": d["description"],
               "parameters": d.get("parameters", {"type": "object", "properties": {}})}} for d in _decls()]
-    msgs = [{"role": "system", "content": system[:7000]}]   # Groq free tier counts tokens per minute: keep it small
-    msgs += [{"role": "assistant" if h["role"] == "model" else "user", "content": h["text"]} for h in history[-12:]]
+    msgs = [{"role": "system", "content": _system(short=True)[:6000]}]   # Groq free tier: 8000 tokens/minute
+    msgs += [{"role": "assistant" if h["role"] == "model" else "user", "content": h["text"]} for h in history[-8:]]
     msgs.append({"role": "user", "content": text})
     for _ in range(6):
         r = None
@@ -512,7 +512,7 @@ def _groq_reply(system, text, voice, told):
             except ValueError:
                 args = {}
             res = _run_tool(c["function"]["name"], args)
-            msgs.append({"role": "tool", "tool_call_id": c["id"], "content": json.dumps(res, ensure_ascii=False)[:6000]})
+            msgs.append({"role": "tool", "tool_call_id": c["id"], "content": json.dumps(res, ensure_ascii=False)[:2500]})
         tg_action()
     return None
 

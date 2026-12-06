@@ -238,6 +238,10 @@ def has(t, *words):
 APPROVE_W = {"theek", "thik", "theak", "approve", "approved", "ok", "okay", "ٹھیک", "منظور", "ठीक", "मंजूर", "ओके"}
 
 
+APPROVE_FILL = {"hai", "he", "ha", "h", "ji", "jee", "bilkul", "sahi", "hy", "hain", "bhai", "video", "ye", "yeh",
+                "है", "जी", "बिल्कुल", "सही", "ہے", "جی", "بالکل", "صحیح"}
+
+
 def approve(text):
     """Masab approves a Seerah video by replying 'theek hai' etc. Saved in Islami-Waqiat long/approvals.json;
     Claude's 3-hourly check reads it and uploads (no chat needed)."""
@@ -254,7 +258,8 @@ def approve(text):
         gh(path, body, "PUT")
         say("✅ Approval note ho gayi. Claude agli check par (3 ghante ke andar) upload kar dega.")
     except Exception as e:
-        say(f"⚠️ Approval save nahi hui ({err(e)}). Dobara 'theek hai' bhejein.")
+        say(f"⚠️ Approval save nahi hui ({err(e)}): bot ki GitHub chabi (GH_TOKEN) ko Islami-Waqiat mein likhne ki "
+            "ijazat nahi. Dobara bhejne se farq nahi parega; ye Claude wale thread mein theek ho raha hai.")
 
 
 def handle(text):
@@ -314,7 +319,9 @@ def process(updates):
                 continue
             t = text.lower().strip()
             words = re.findall(r"[\w\u0600-\u06ff\u0900-\u097f]+", t)
-            short_ok = any(w in APPROVE_W for w in words) and len(words) <= 6
+            # only a pure approval ("theek hai", "ok ji", "approve") counts; anything else goes to Jarvis
+            short_ok = (any(w in APPROVE_W for w in words) and len(words) <= 4
+                        and all(w in APPROVE_W | APPROVE_FILL for w in words))
             if jarvis.enabled():
                 # 'theek hai' after a video = approval, exactly as before; but if Jarvis just asked
                 # a question, the 'ok' is an answer to Jarvis, so Jarvis decides.
