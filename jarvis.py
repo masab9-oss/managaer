@@ -205,6 +205,21 @@ def t_approve_episode(ep=""):
     return {"ok": True, "note": "Approval save ho gayi aur Masab ko confirmation chala gaya."}
 
 
+def t_seerah_missing(ep):
+    """Which picture beats of a Seerah episode still have no picture (so the video can't be built yet)."""
+    n = str(ep).zfill(2)[-2:]
+    txt, _ = _get(PRIVATE, f"long/ep{n}.json")
+    if not txt:
+        return {"error": f"long/ep{n}.json abhi nahi bani (prompts long/prompts/ep{n}-prompts/ mein hain)"}
+    beats = [b for sc in json.loads(txt)["scenes"] for b in sc["beats"]]
+    mtxt, _ = _get(PRIVATE, f"long/ep{n}_map.json")
+    mp = json.loads(mtxt) if mtxt else {}
+    miss = [{"beat": i, "picture_needed": b["visual"].get("need") or b["visual"].get("prompt", "")[:120]}
+            for i, b in enumerate(beats, 1) if b["visual"]["type"] == "ai" and str(i) not in mp]
+    return {"episode": n, "beats": len(beats), "missing_pictures": miss,
+            "ready_to_build": not miss, "prompts_file": f"long/prompts/ep{n}-prompts/ep{n}_image_prompts.md"}
+
+
 def t_web_search(query):
     body = {"contents": [{"parts": [{"text": query}]}], "tools": [{"google_search": {}}]}
     ans = _gemini_once(body)
@@ -239,9 +254,11 @@ TOOLS = {
     "approve_episode": (t_approve_episode, "Masab ne Telegram par bheji gayi nayi Seerah qist ki video "
                         "approve ki. SIRF jab Masab saaf kahe ke falan qist (number ke saath) theek hai; sirf 'ok' approval NAHI hai.",
                         {"ep": "string"}),
+    "seerah_missing": (t_seerah_missing, "Seerah qist ki kaun si tasveerein abhi baqi hain (video banne se pehle).",
+                       {"ep": "string"}),
     "web_search": (t_web_search, "Internet par taaza maloomat dhoondna (Google).", {"query": "string"}),
 }
-REQUIRED = {"approve_episode": ["ep"], "list_runs": ["repo"], "list_workflows": ["repo"], "run_workflow": ["repo", "workflow"],
+REQUIRED = {"approve_episode": ["ep"], "seerah_missing": ["ep"], "list_runs": ["repo"], "list_workflows": ["repo"], "run_workflow": ["repo", "workflow"],
             "run_log": ["repo", "run_id"], "list_files": ["repo"], "read_file": ["repo", "path"],
             "write_file": ["repo", "path", "content"], "remember": ["note"], "web_search": ["query"]}
 
@@ -318,6 +335,8 @@ Wo Roman Urdu / Hindi / Urdu mein likhta ya bolta hai. Tum hamesha seedhi, mukht
 Kaam karne ka tareeqa:
 - Masab jo hukm de, tum KHUD apne tools se karo (status dekhna, workflow chalana, log parhna, file parhna/likhna,
   web search). Kabhi mat kaho "Claude se poocho" ya "Claude ke paas jao". Tum khud zimmedar ho.
+- KABHI mat kaho "shuru kar diya/karta hoon" jab tak usi waqt tool se kaam chala na diya ho. Pehle tool chalao, phir batao.
+- Agar tum ne koi kaam karne ki tajweez di aur Masab "ok/haan/theek hai/kar do" kahe, to wohi kaam abhi tools se karo.
 - Agar koi kaam waqai tumhare tools se mumkin nahi, to saaf batao kya nahi ho saka aur kya mumkin hai; jhoot mat bolo
   ke kaam ho gaya. Kisi run ka natija tab hi batao jab tool se dekh liya ho.
 - Likhne ke kaam (scripts, image prompts, titles, descriptions, Shorts facts, Islami maloomat) tum khud likho.
@@ -327,6 +346,15 @@ Kaam karne ka tareeqa:
 - Masab ki koi nayi pasand, faisla ya hidayat ho to `remember` tool se yaad rakho.
 - Lambe kaam (video build/upload) GitHub par chalte hain; shuru kar ke batao ke kitni der lagegi aur natija Telegram
   par khud aa jayega.
+
+SEERAH QIST BANANE KA TAREEQA (Islami-Waqiat):
+1. seerah_missing(ep) se dekho kaun si tasveerein baqi hain. Baqi hon to Masab ko beat number + kya dikhana hai batao;
+   wo tasveer bot ko bhejega. Nayi tasveerein beats par lagana (long/epNN_map.json) Claude ki 3-ghante wali check karti hai.
+2. Awaz pehle: run_workflow ep_build.yml inputs {"episode": "long/epNN.json", "voice_only": "1"} (Telegram par kuch nahi jata).
+3. Saari tasveerein lag jayen to: ep_build.yml {"episode": "long/epNN.json", "voice_only": "0"} -> video Telegram par aati hai
+   (sirf agar log mein SYNC CHECK OK ho). Phir ep_trim.yml (trim=no) draft release mein rakhta hai.
+4. Masab video par reply kar ke "theek hai" ya "EpN theek hai" kahe -> approve_episode -> 8:30 PM PKT YouTube upload.
+Ek waqt mein ek hi build. Ep6 ki long/ep06.json abhi nahi bani (sirf prompts).
 
 SAKHT USOOL (kabhi mat todna):
 1. YouTube/Facebook par kuch bhi upload/publish/delete sirf Masab ki saaf ijazat ke baad. Seerah qist sirf Masab ke
