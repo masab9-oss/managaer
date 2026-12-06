@@ -30,9 +30,14 @@ Owner: Masab, Lisbon, mobile only. Reply in Roman Urdu (never Devanagari), short
 - Goal: YPP before Feb 2027 (1000 subs + 4000 h, or 10M Shorts views/90d).
 - Ideas pending: weekly refresh of viral_titles.json (costs YouTube quota, keep small).
 
-## Telegram Manager bot (repo managaer)
-- bot.py runs every 5 min (bot.yml), obeys only TELEGRAM_CHAT_ID. Commands: post karo / <topic> par post karo, trending, video banao, status, band karo / chalu karo, help; anything else -> Gemini reply.
-- Since 2 Dec: media sent to bot -> dispatches Islami-Waqiat clips.yml (save + Gemini review). News commands point to newspulse post.yml, which is now DISABLED (page became Islamic) - update bot text/commands if needed.
+## Telegram Manager bot = JARVIS (repo managaer, PUBLIC repo; built 6 Dec)
+- bot.yml runs `bot.py --listen 55` (Telegram long-poll, replies in seconds); cron */20 + concurrency keeps one listener alive. Secrets added later need a restart (cancel run + dispatch). `selftest=yes` dispatch tests AI + Charon voice (log shows only timings).
+- jarvis.py = AI with tools (status, list_runs, list_workflows, run_workflow [upload/publish workflows need masab_confirmed], run_log, list/read/write_file [not .github/ or managaer *.py], remember, approve_episode, web_search). Never says "ask Claude".
+- Brain: Groq first (GROQ_KEY; gpt-oss-120b -> qwen3.8-27b -> gpt-oss-20b; 8k tokens/min so prompts kept short), then Gemini (JARVIS_GEMINI_KEY, own Google project, NOT the Seerah/Shorts keys; flash-lite -> flash). Free Gemini ~20 req/day/model.
+- Voice: voice note in (Gemini audio / Groq whisper); voice reply when he sends voice or asks "awaz": text -> Urdu script -> Charon (Gemini TTS, Jarvis key) -> fallback edge-tts UzmaNeural. Phone calls impossible for bots.
+- Approval: pure "theek hai"/ok/approve (<=4 words) -> dispatches Islami-Waqiat ep_approve.yml for the single epNN_draft.mp4 in release 'seerah' (several -> asks which); yt_long uploads 8:30 PM PKT. Other messages go to Jarvis.
+- GH_TOKEN can READ but NOT WRITE Islami-Waqiat contents (403): long/approvals.json never existed. Masab won't change token ("khud karo"). Jarvis history/memory = jdata/ saved encrypted (openssl, TELEGRAM_TOKEN) in managaer Actions cache.
+- Media sent to bot -> Islami-Waqiat clips.yml (unchanged). newspulse post.yml is disabled.
 
 ## halal-trader (repo halal-trader)
 - Paper trading agent, halal stocks only. MUST stay PAPER = True. Claude never places trades, never real money. Real money only later, with user's own keys and his decision, start small.
@@ -114,3 +119,10 @@ Project memory (copied as-is):
 - Episodes: Ep1 Ashab-ul-Feel (long/ep01.json). Ep2 birth -> Halima -> Shaq-e-Sadr -> Amina death -> Abdul Muttalib death. Ep3: Abu Talib, Sham safar + Bahira (age 12), bakriyan charana, Harb al-Fijar, Hilf al-Fudul, Sadiq-Ameen (61 beats); ends teasing Ep4 = Khadija ka tijarati qafila + nikah. make_epNN.py generates json + md (STYLE/FACE/LIGHT lines auto added). Image naam = beat number (e.g. 5.3) jab bot ko bhejo.
 
 - SYNC FIX (4 Dec, Masab's repeated complaint 'tasveer awaz se pehle badal jati hai'): build_from_library.py now times every beat from the spoken voice (faster-whisper word times), cuts pauses with numpy (ffmpeg aselect did not shorten on CI), remakes a voice part if Gemini skipped a line, cuts tail babble, and STOPS unless log says 'SYNC CHECK OK'. Always run ep_build voice_only=1 first, then full build. Telegram gets only finished videos. Ep3 fixed build: run 47347812958 (7.8 min).
+
+## Status 6 Dec 2026 (end of long chat)
+- YouTube uploads now run in GitHub Actions via Composio (COMPOSIO_API_KEY): yt_pending 08:40/14:20/19:10 UTC Shorts (both channels), yt_long 15:30 UTC (8:30 PM PKT) Seerah episodes. Every upload sets video+audio language Urdu at upload time; never edit metadata afterwards.
+- Plan: Ep2 re-upload 7 Dec, Ep3 8 Dec, both 8:30 PM PKT (long/yt_plan.json). Old Ep2 deleted only after new one processes and Masab OKs.
+- Old GitHub artifacts cleaned up. Facebook posting paused (Masab's FB account issue).
+- Ep4/Ep5 still need 4 pictures from Masab (send to the bot).
+- All WRITING work (scripts, image prompts, titles, Shorts facts) -> give Masab a ready prompt for RusherAI (chat only, never credentials); Jarvis can also write.
