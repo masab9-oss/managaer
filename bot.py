@@ -242,24 +242,37 @@ APPROVE_FILL = {"hai", "he", "ha", "h", "ji", "jee", "bilkul", "sahi", "hy", "ha
                 "है", "जी", "बिल्कुल", "सही", "ہے", "جی", "بالکل", "صحیح"}
 
 
-def approve(text):
-    """Masab approves a Seerah video by replying 'theek hai' etc. Saved in Islami-Waqiat long/approvals.json;
-    Claude's 3-hourly check reads it and uploads (no chat needed)."""
-    path = "Islami-Waqiat/contents/long/approvals.json"
+def approve(text, ep=None):
+    """Masab approves a Seerah episode by replying 'theek hai' etc.
+    The newest waiting draft (release 'seerah', epNN_draft.mp4) is approved with ep_approve.yml;
+    yt_long.yml then uploads it at 8:30 PM PKT (Urdu language set by the upload script)."""
     try:
-        cur = gh(path); items = json.loads(base64.b64decode(cur["content"]).decode()); sha = cur["sha"]
-    except Exception:
-        items, sha = [], None
-    items.append({"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "text": text[:200]})
-    body = {"message": "Masab approved on Telegram", "content": base64.b64encode(json.dumps(items, ensure_ascii=False, indent=1).encode()).decode()}
-    if sha:
-        body["sha"] = sha
+        assets = gh("Islami-Waqiat/releases/tags/seerah").get("assets", [])
+    except Exception as e:  # noqa: BLE001
+        say(f"⚠️ Qist ki list nahi mil saki ({err(e)}). Thori der baad dobara 'theek hai' bhejein.")
+        return
+    drafts = sorted(re.findall(r"ep(\d\d)_draft\.mp4", " ".join(a["name"] for a in assets)))
+    if not drafts:
+        say("ℹ️ Abhi koi nayi qist approval ke liye intezar mein nahi hai, is liye kuch approve nahi kiya.")
+        return
+    if ep:
+        ep = str(ep).zfill(2)[-2:]
+        if ep not in drafts:
+            say(f"ℹ️ Ep{ep} approval ke liye intezar mein nahi hai. Intezar mein: "
+                + (", ".join("Ep" + d for d in drafts) or "koi nahi") + ".")
+            return
+        drafts = [ep]
+    if len(drafts) > 1:
+        say("Kai qistein intezar mein hain: " + ", ".join("Ep" + d for d in drafts)
+            + ". Likhein masalan: 'Ep" + drafts[0] + " theek hai'.")
+        return
+    ep = drafts[0]
     try:
-        gh(path, body, "PUT")
-        say("✅ Approval note ho gayi. Claude agli check par (3 ghante ke andar) upload kar dega.")
-    except Exception as e:
-        say(f"⚠️ Approval save nahi hui ({err(e)}): bot ki GitHub chabi (GH_TOKEN) ko Islami-Waqiat mein likhne ki "
-            "ijazat nahi. Dobara bhejne se farq nahi parega; ye Claude wale thread mein theek ho raha hai.")
+        gh("Islami-Waqiat/actions/workflows/ep_approve.yml/dispatches", {"ref": "main", "inputs": {"ep": ep}}, "POST")
+        say(f"✅ Ep{ep} approve ho gayi. Aaj 8:30 PM (Pakistan) wale waqt par YouTube par upload ho jayegi, "
+            "Urdu video + audio language ke saath.")
+    except Exception as e:  # noqa: BLE001
+        say(f"⚠️ Approval nahi chal saki ({err(e)}). Dobara 'theek hai' bhejein.")
 
 
 def handle(text):

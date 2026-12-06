@@ -25,7 +25,8 @@ GROQ = os.environ.get("GROQ_KEY", "").strip()      # optional backup brain (Groq
 GROQ_MODELS = ("openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b")
 MODELS = ("gemini-flash-lite-latest", "gemini-flash-latest", "gemini-3.8-flash")
 PRIVATE = "Islami-Waqiat"
-HIST_PATH, MEM_PATH = "jarvis/history.json", "jarvis/memory.md"
+DATA_DIR = os.environ.get("JARVIS_DATA", "jdata")   # restored/saved (encrypted) by bot.yml via GitHub cache
+HIST_PATH, MEM_PATH = os.path.join(DATA_DIR, "history.json"), os.path.join(DATA_DIR, "memory.md")
 PUBLISH = re.compile(r"yt_|upload|reupload|seerah_fb|fb_post|ep_approve|ep_trim", re.I)
 _limited = [False]
 _told = [False]
@@ -59,33 +60,30 @@ def _put(repo, path, text, message, branch=None):
     B.gh(f"{repo}/contents/{path}", body, "PUT")
 
 
-DATA = "jarvis-data"   # own branch, so Jarvis's saves never clash with video workflows pushing to main
-
-
-def _ensure_branch():
+def _read_local(path):
     try:
-        B.gh(f"{PRIVATE}/git/ref/heads/{DATA}")
-    except urllib.error.HTTPError as e:
-        if e.code != 404:
-            raise
-        sha = B.gh(f"{PRIVATE}/git/ref/heads/main")["object"]["sha"]
-        B.gh(f"{PRIVATE}/git/refs", {"ref": f"refs/heads/{DATA}", "sha": sha}, "POST")
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def _write_local(path, text):
+    os.makedirs(DATA_DIR, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
 
 
 def load_history():
     try:
-        _ensure_branch()
-        txt, _ = _get(PRIVATE, HIST_PATH, DATA)
+        txt = _read_local(HIST_PATH)
         history[:] = json.loads(txt)[-30:] if txt else []
     except Exception:  # noqa: BLE001
         history[:] = []
 
 
 def save_history():
-    try:
-        _put(PRIVATE, HIST_PATH, json.dumps(history[-30:], ensure_ascii=False, indent=0), "Jarvis chat history", DATA)
-    except Exception as e:  # noqa: BLE001
-        print("history save failed:", B.err(e))
+    _write_local(HIST_PATH, json.dumps(history[-30:], ensure_ascii=False, indent=0))
 
 
 # ---------------------------------------------------------------- tools Jarvis can use
@@ -98,7 +96,12 @@ def t_status():
              "result": r.get("conclusion"), "started_pkt": B.pk_time(r.get("created_at"))} for r in runs]
     except Exception as e:  # noqa: BLE001
         out["runs_error"] = B.err(e)
-    for f in ("long/youtube.json", "long/yt_plan.json", "long/approvals.json", "long/fb_posted.json"):
+    try:
+        out["seerah_release_files"] = [a["name"] for a in B.gh(f"{PRIVATE}/releases/tags/seerah").get("assets", [])]
+        out["note"] = "epNN_draft.mp4 = Masab ki approval ka intezar; epNN.mp4 = approved/upload ke liye tayyar"
+    except Exception as e:  # noqa: BLE001
+        out["release_error"] = B.err(e)
+    for f in ("long/youtube.json", "long/yt_plan.json", "long/fb_posted.json"):
         try:
             txt, _ = _get(PRIVATE, f)
             out[f] = (txt or "")[-1500:]
@@ -189,14 +192,14 @@ def t_write_file(repo, path, content, message="Jarvis edit"):
 
 
 def t_remember(note):
-    txt, _ = _get(PRIVATE, MEM_PATH, DATA)
+    txt = _read_local(MEM_PATH)
     stamp = datetime.now(B.PKT).strftime("%d %b %Y")
-    _put(PRIVATE, MEM_PATH, (txt or "# Jarvis notes\n") + f"- ({stamp}) {note.strip()}\n", "Jarvis note", DATA)
+    _write_local(MEM_PATH, (txt or "# Jarvis notes\n") + f"- ({stamp}) {note.strip()}\n")
     return {"ok": True}
 
 
-def t_approve_episode(text="theek hai"):
-    B.approve(text)
+def t_approve_episode(ep=""):
+    B.approve("theek hai", ep or None)
     return {"ok": True, "note": "Approval save ho gayi aur Masab ko confirmation chala gaya."}
 
 
@@ -232,7 +235,8 @@ TOOLS = {
     "remember": (t_remember, "Koi baat hamesha ke liye yaad rakhna (Masab ki pasand, faisle, hidayat).",
                  {"note": "string"}),
     "approve_episode": (t_approve_episode, "Masab ne Telegram par bheji gayi nayi Seerah qist ki video "
-                        "approve ki (sirf jab wo saaf video ki manzoori de).", {"text": "string"}),
+                        "approve ki (sirf jab wo saaf video ki manzoori de). ep = qist number jaise '04' (agar pata ho).",
+                        {"ep": "string"}),
     "web_search": (t_web_search, "Internet par taaza maloomat dhoondna (Google).", {"query": "string"}),
 }
 REQUIRED = {"list_runs": ["repo"], "list_workflows": ["repo"], "run_workflow": ["repo", "workflow"],
@@ -298,10 +302,7 @@ def _gemini_once(body, raw=False):
 
 
 def _system(short=False):
-    try:
-        mem, _ = _get(PRIVATE, MEM_PATH, DATA)
-    except Exception:  # noqa: BLE001
-        mem = None
+    mem = _read_local(MEM_PATH)
     try:
         with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "MEMORY.md"), encoding="utf-8") as f:
             project = f.read()[-(2500 if short else 16000):]
@@ -335,7 +336,7 @@ SAKHT USOOL (kabhi mat todna):
 
 Repos (owner {B.OWNER}): Islami-Waqiat (private: Islami Waqiat Shorts make.yml, Hairat Facts facts.yml,
 Seerah episodes: ep_build.yml, ep_send.yml, ep_trim.yml, ep_approve.yml, yt_long.yml, yt_pending.yml, notify.yml,
-clips.yml; files long/epNN.json, long/youtube.json, long/yt_plan.json, long/approvals.json),
+clips.yml; files long/epNN.json, long/youtube.json, long/yt_plan.json; release 'seerah' mein epNN_draft.mp4 = approval ka intezar),
 managaer (yeh bot), newspulse (purana news page, band), halal-trader.
 
 Tumhari apni yaad-dasht (jarvis/memory.md):

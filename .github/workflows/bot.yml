@@ -26,6 +26,20 @@ jobs:
         run: |
           pip install -q edge-tts || true
           which ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg) || true
+      - name: Restore Jarvis memory (encrypted)
+        if: inputs.selftest != 'yes'
+        uses: actions/cache/restore@v4
+        with:
+          path: jdata.enc
+          key: jarvis-${{ github.run_id }}
+          restore-keys: jarvis-
+      - name: Unlock Jarvis memory
+        if: inputs.selftest != 'yes'
+        env:
+          PASS: ${{ secrets.TELEGRAM_TOKEN }}
+        run: |
+          mkdir -p jdata
+          if [ -f jdata.enc ]; then openssl enc -d -aes-256-cbc -pbkdf2 -pass env:PASS -in jdata.enc | tar -xz -C jdata || echo "memory unlock failed"; fi
       - name: Listen to Telegram (about 55 minutes, replies in seconds)
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
@@ -38,3 +52,14 @@ jobs:
           PYTHONUNBUFFERED: "1"
         run: |
           if [ "${{ inputs.selftest }}" = "yes" ]; then python3 bot.py --selftest; else python3 bot.py --listen 55; fi
+      - name: Lock Jarvis memory
+        if: always() && inputs.selftest != 'yes'
+        env:
+          PASS: ${{ secrets.TELEGRAM_TOKEN }}
+        run: tar -cz -C jdata . | openssl enc -aes-256-cbc -pbkdf2 -pass env:PASS -out jdata.enc
+      - name: Save Jarvis memory
+        if: always() && inputs.selftest != 'yes'
+        uses: actions/cache/save@v4
+        with:
+          path: jdata.enc
+          key: jarvis-${{ github.run_id }}
