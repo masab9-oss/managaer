@@ -120,6 +120,8 @@ def t_run_workflow(repo, workflow, inputs=None, masab_confirmed=False):
         return {"error": "Ye workflow kuch publish/upload karta hai. Pehle Masab se saaf haan lo, phir "
                          "masab_confirmed=true ke saath dobara chalao."}
     body = {"ref": "main"}
+    if isinstance(inputs, str):
+        inputs = json.loads(inputs) if inputs.strip() else None
     if inputs:
         body["inputs"] = {k: str(v) for k, v in inputs.items()}
     B.gh(f"{repo}/actions/workflows/{workflow}/dispatches", body, "POST")
@@ -203,10 +205,10 @@ TOOLS = {
     "list_runs": (t_list_runs, "Kisi repo ke aakhri GitHub Actions runs (optional: ek workflow file).",
                   {"repo": "string", "workflow": "string"}),
     "list_workflows": (t_list_workflows, "Repo ki saari workflow files.", {"repo": "string"}),
-    "run_workflow": (t_run_workflow, "Workflow chalana (workflow_dispatch). inputs = us workflow ke inputs (pehle "
+    "run_workflow": (t_run_workflow, "Workflow chalana (workflow_dispatch). inputs = JSON text, jaise {\"ep\": \"04\"} (us workflow ke inputs (pehle "
                      "read_file se .github/workflows/<file> dekh lo agar inputs ka pata na ho). Upload/publish wale "
                      "workflows ke liye masab_confirmed=true sirf tab jab Masab ne saaf haan kaha ho.",
-                     {"repo": "string", "workflow": "string", "inputs": "object", "masab_confirmed": "boolean"}),
+                     {"repo": "string", "workflow": "string", "inputs": "string", "masab_confirmed": "boolean"}),
     "run_log": (t_run_log, "Kisi run ki jobs, fail steps aur fail log ka aakhri hissa.",
                 {"repo": "string", "run_id": "integer"}),
     "list_files": (t_list_files, "Repo ke folder ki files.", {"repo": "string", "path": "string"}),
@@ -240,15 +242,23 @@ def _gemini(body, raw=False):
     body.setdefault("generationConfig", {"temperature": 0.4, "maxOutputTokens": 4096})
     data = json.dumps(body).encode()
     for model in MODELS:
+        t0 = time.time()
         try:
             r = B.call(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                        data, {"Content-Type": "application/json", "x-goog-api-key": KEY}, timeout=90)
             content = r["candidates"][0]["content"]
+            print(f"gemini {model} ok {time.time() - t0:.1f}s")
             if raw:
                 return content
             return "".join(p.get("text", "") for p in content.get("parts", []) if not p.get("thought")).strip()
         except Exception as e:  # noqa: BLE001
-            print("gemini", model, B.err(e))
+            detail = ""
+            if isinstance(e, urllib.error.HTTPError):
+                try:
+                    detail = json.loads(e.read()).get("error", {}).get("message", "")[:300]
+                except Exception:  # noqa: BLE001
+                    pass
+            print(f"gemini {model} {B.err(e)} {time.time() - t0:.1f}s {detail}")
             continue
     return None
 
@@ -350,7 +360,7 @@ def reply(msg):
         parts.append({"text": text})
     contents.append({"role": "user", "parts": parts})
     tg_action()
-    final, system = None, _system()
+    final, system, told = None, _system(), False
     for _ in range(8):
         content = _gemini({"systemInstruction": {"parts": [{"text": system}]}, "contents": contents,
                            "tools": [{"functionDeclarations": _decls()}],
@@ -362,6 +372,9 @@ def reply(msg):
             final = "".join(p.get("text", "") for p in content.get("parts", []) if not p.get("thought")).strip()
             break
         contents.append(content)
+        if not told:
+            told = True
+            B.say("⏳ Dekh raha hoon...")
         responses = []
         for c in calls:
             fn = TOOLS.get(c.get("name"), (None,))[0]
@@ -390,6 +403,17 @@ def reply(msg):
     history.append({"role": "model", "text": final[:3000], "at": stamp})
     _last_question[0] = time.time() if final.rstrip().endswith(("?", "؟")) else 0.0
     return True
+
+
+def selftest():
+    """Run by hand from GitHub (selftest input): checks Gemini + tools without messaging Masab.
+    Prints only timings and errors, never the AI's words (logs are public)."""
+    said = []
+    B.say = lambda t: said.append(t)
+    t0 = time.time()
+    reply({"text": "status batao, aur Islami-Waqiat ke aakhri runs"})
+    print(f"selftest: {len(said)} message(s), last {len(said[-1]) if said else 0} chars, {time.time() - t0:.1f}s,",
+          "AI FAILED" if said and said[-1].startswith("⚠️ Abhi mera AI") else "AI OK")
 
 
 def tg_action():

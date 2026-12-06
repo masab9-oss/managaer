@@ -343,6 +343,10 @@ def main():
     if not TG:
         print("TELEGRAM_TOKEN secret missing")
         return 1
+    if "--selftest" in sys.argv:
+        import jarvis
+        jarvis.selftest()
+        return 0
     minutes = int(sys.argv[sys.argv.index("--listen") + 1]) if "--listen" in sys.argv else 0
     end = time.time() + minutes * 60
     import jarvis

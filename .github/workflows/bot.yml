@@ -4,12 +4,16 @@ on:
   schedule:
     - cron: "*/20 * * * *"  # keeps a listener running: when one ends, the waiting one starts
   workflow_dispatch:
+    inputs:
+      selftest:
+        description: "yes = only test Jarvis (no Telegram listening)"
+        default: "no"
 
 permissions:
   contents: read
 
 concurrency:
-  group: manager-bot
+  group: manager-bot${{ inputs.selftest == 'yes' && '-test' || '' }}
   cancel-in-progress: false
 
 jobs:
@@ -28,4 +32,6 @@ jobs:
           GEMINI_KEY: ${{ secrets.GEMINI_KEY }}
           JARVIS_GEMINI_KEY: ${{ secrets.JARVIS_GEMINI_KEY }}
           OWNER: ${{ github.repository_owner }}
-        run: python3 bot.py --listen 55
+          PYTHONUNBUFFERED: "1"
+        run: |
+          if [ "${{ inputs.selftest }}" = "yes" ]; then python3 bot.py --selftest; else python3 bot.py --listen 55; fi
