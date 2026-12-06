@@ -35,7 +35,7 @@ Owner: Masab, Lisbon, mobile only. Reply in Roman Urdu (never Devanagari), short
 - jarvis.py = AI with tools (status, list_runs, list_workflows, run_workflow [upload/publish workflows need masab_confirmed], run_log, list/read/write_file [not .github/ or managaer *.py], remember, approve_episode, web_search). Never says "ask Claude".
 - Brain: Groq first (GROQ_KEY; gpt-oss-120b -> qwen3.8-27b -> gpt-oss-20b; 8k tokens/min so prompts kept short), then Gemini (JARVIS_GEMINI_KEY, own Google project, NOT the Seerah/Shorts keys; flash-lite -> flash). Free Gemini ~20 req/day/model.
 - Voice: voice note in (Gemini audio / Groq whisper); voice reply when he sends voice or asks "awaz": text -> Urdu script -> Charon (Gemini TTS, Jarvis key) -> fallback edge-tts UzmaNeural. Phone calls impossible for bots.
-- Approval: pure "theek hai"/ok/approve (<=4 words) -> dispatches Islami-Waqiat ep_approve.yml for the single epNN_draft.mp4 in release 'seerah' (several -> asks which); yt_long uploads 8:30 PM PKT. Other messages go to Jarvis.
+- Approval (fixed 6 Dec after a plain "ok" chat reply was taken as approval): ONLY "theek hai"/ok as a Telegram REPLY to the draft video, or with the episode named ("Ep4 theek hai"). Plain "ok" -> Jarvis. Then dispatches Islami-Waqiat ep_approve.yml for the single epNN_draft.mp4 in release 'seerah' (several -> asks which); yt_long uploads 8:30 PM PKT. Other messages go to Jarvis.
 - GH_TOKEN can READ but NOT WRITE Islami-Waqiat contents (403): long/approvals.json never existed. Masab won't change token ("khud karo"). Jarvis history/memory = jdata/ saved encrypted (openssl, TELEGRAM_TOKEN) in managaer Actions cache.
 - Media sent to bot -> Islami-Waqiat clips.yml (unchanged). newspulse post.yml is disabled.
 
