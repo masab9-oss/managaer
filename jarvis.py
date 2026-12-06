@@ -25,6 +25,7 @@ MODELS = ("gemini-flash-latest", "gemini-flash-lite-latest", "gemini-3.8-flash")
 PRIVATE = "Islami-Waqiat"
 HIST_PATH, MEM_PATH = "jarvis/history.json", "jarvis/memory.md"
 PUBLISH = re.compile(r"yt_|upload|reupload|seerah_fb|fb_post|ep_approve|ep_trim", re.I)
+_limited = [False]
 _slow = {}            # model -> time until which we skip it
 history = []          # [{"role": "user"/"model", "text": ..., "at": ...}]
 _last_question = [0.0]  # time Jarvis last ended a reply with a question
@@ -240,6 +241,18 @@ def _decls():
 
 # ---------------------------------------------------------------- Gemini
 def _gemini(body, raw=False):
+    out = _gemini_once(body, raw)
+    if out is None and _limited[0]:
+        print("all models rate-limited, waiting 40s")
+        tg_action()
+        time.sleep(40)
+        _slow.clear()
+        out = _gemini_once(body, raw)
+    return out
+
+
+def _gemini_once(body, raw=False):
+    _limited[0] = False
     body.setdefault("generationConfig", {"temperature": 0.4, "maxOutputTokens": 4096})
     body["generationConfig"]["thinkingConfig"] = {"thinkingLevel": "low"}   # fast replies
     for model in MODELS:
@@ -264,7 +277,10 @@ def _gemini(body, raw=False):
                     detail = json.loads(e.read()).get("error", {}).get("message", "")[:300]
                 except Exception:  # noqa: BLE001
                     pass
-            _slow[model] = time.time() + 600
+            if isinstance(e, urllib.error.HTTPError) and e.code == 429:
+                _limited[0] = True
+            else:
+                _slow[model] = time.time() + 600
             print(f"gemini {model} {B.err(e)} {time.time() - t0:.1f}s {detail}")
             continue
     return None
@@ -292,6 +308,8 @@ Kaam karne ka tareeqa:
   ke kaam ho gaya. Kisi run ka natija tab hi batao jab tool se dekh liya ho.
 - Likhne ke kaam (scripts, image prompts, titles, descriptions, Shorts facts, Islami maloomat) tum khud likho.
   Islami baaton mein sirf sahih, mashhoor riwayat; shak ho to bata do.
+- Tools kam se kam chalao (free limit choti hai): ek sawal ke liye aam taur par 1-2 tool kaafi hain.
+  Seedhi baat-cheet ya salam ka jawab bina tool ke do.
 - Masab ki koi nayi pasand, faisla ya hidayat ho to `remember` tool se yaad rakho.
 - Lambe kaam (video build/upload) GitHub par chalte hain; shuru kar ke batao ke kitni der lagegi aur natija Telegram
   par khud aa jayega.
@@ -365,6 +383,9 @@ def reply(msg):
                               "Jawab Urdu script (اردو) mein likho kyun ke ye awaz mein bhi suna jayega.)"})
     if text:
         parts.append({"text": text})
+        if re.search(r"voice|awaz|awaaz|aawaz|bol\s*kar|आवाज|आवाज़|वॉइस|वोइस|آواز|وائس", text, re.I):
+            parts.append({"text": "(Masab awaz mein jawab chahta hai: jawab Urdu script mein likho, system khud usay "
+                                  "voice note bana kar bhejega. Iske liye koi tool mat chalao.)"})
     contents.append({"role": "user", "parts": parts})
     tg_action()
     final, system, told = None, _system(), False
@@ -399,11 +420,12 @@ def reply(msg):
         contents.append({"role": "user", "parts": responses})
         tg_action()
     if not final:
-        B.say("⚠️ Abhi mera AI (Gemini) jawab nahi de raha, shayad aaj ki free limit khatam ho gayi ya "
-              "internet masla hai. Thori der baad dobara likhein. Approval ('theek hai') aur tasveerein phir bhi kaam karti hain.")
+        B.say("⚠️ Google ki free limit abhi poori ho gayi (ek minute mein ya aaj ke din ki). 1-2 minute baad "
+              "dobara likhein; agar phir bhi na chale to kal subah tak limit wapas aa jayegi. "
+              "Approval ('theek hai') aur tasveerein phir bhi kaam karti hain.")
         return True
     B.say(final)
-    if voice:
+    if voice or re.search(r"voice|awaz|awaaz|aawaz|bol\s*kar|आवाज|आवाज़|वॉइस|वोइस|آواز|وائس", text, re.I):
         _speak(final)
     stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
     history.append({"role": "user", "text": text or "(voice note)", "at": stamp})
