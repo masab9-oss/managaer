@@ -22,8 +22,7 @@ import bot as B
 
 KEY = os.environ.get("JARVIS_GEMINI_KEY", "").strip()
 GROQ = os.environ.get("GROQ_KEY", "").strip()      # optional backup brain (Groq free tier, official API)
-GROQ_MODELS = ("openai/gpt-oss-120b", "llama-3.3-70b-versatile", "moonshotai/kimi-k2-instruct",
-               "openai/gpt-oss-20b", "llama-3.1-8b-instant")
+GROQ_MODELS = ("openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b")
 MODELS = ("gemini-flash-lite-latest", "gemini-flash-latest", "gemini-3.8-flash")
 PRIVATE = "Islami-Waqiat"
 HIST_PATH, MEM_PATH = "jarvis/history.json", "jarvis/memory.md"
