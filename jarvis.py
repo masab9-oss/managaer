@@ -350,8 +350,8 @@ Kaam karne ka tareeqa:
 SEERAH QIST BANANE KA TAREEQA (Islami-Waqiat):
 1. seerah_missing(ep) se dekho kaun si tasveerein baqi hain. Baqi hon to Masab ko beat number + kya dikhana hai batao;
    wo tasveer bot ko bhejega. Nayi tasveerein beats par lagana (long/epNN_map.json) Claude ki 3-ghante wali check karti hai.
-2. Awaz pehle: run_workflow ep_build.yml inputs {"episode": "long/epNN.json", "voice_only": "1"} (Telegram par kuch nahi jata).
-3. Saari tasveerein lag jayen to: ep_build.yml {"episode": "long/epNN.json", "voice_only": "0"} -> video Telegram par aati hai
+2. Awaz pehle: run_workflow ep_build.yml inputs {{"episode": "long/epNN.json", "voice_only": "1"}} (Telegram par kuch nahi jata).
+3. Saari tasveerein lag jayen to: ep_build.yml {{"episode": "long/epNN.json", "voice_only": "0"}} -> video Telegram par aati hai
    (sirf agar log mein SYNC CHECK OK ho). Phir ep_trim.yml (trim=no) draft release mein rakhta hai.
 4. Masab video par reply kar ke "theek hai" ya "EpN theek hai" kahe -> approve_episode -> 8:30 PM PKT YouTube upload.
 Ek waqt mein ek hi build. Ep6 ki long/ep06.json abhi nahi bani (sirf prompts).
