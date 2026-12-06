@@ -14,6 +14,8 @@ Messages it understands (English, Roman Urdu, Hindi or Urdu script):
   chalu karo / चालू करो                      -> start automatic posting again
   help / madad                              -> this list
 Anything else is answered by Gemini (if GEMINI_KEY is set).
+With the JARVIS_GEMINI_KEY secret, every message (text or voice note) goes to Jarvis (jarvis.py),
+which does the work itself with tools. 'theek hai' approvals and pictures/clips work as before.
 
 Nothing secret is ever printed: this repository's logs can be public.
 """
@@ -23,6 +25,7 @@ import os
 import re
 import ssl
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -280,15 +283,8 @@ def handle(text):
 
 
 # ---------------------------------------------------------------- main
-def main():
-    if not TG:
-        print("TELEGRAM_TOKEN secret missing")
-        return 1
-    updates = tg("getUpdates", timeout=0, allowed_updates='["message"]').get("result", [])
-    if not updates:
-        print("no new messages")
-        return 0
-    tg("getUpdates", offset=updates[-1]["update_id"] + 1, timeout=0)  # mark as read first: no double actions
+def process(updates):
+    import jarvis
     media = []
     for u in updates:
         msg = u.get("message") or {}
@@ -316,7 +312,18 @@ def main():
                     media.append({"id": f["file_id"], "u": f["file_unique_id"], "size": f.get("file_size", 0),
                                   "ext": "jpg" if mime.startswith("image") else "mp4", "cap": msg.get("caption") or ""})
                 continue
-            handle(text)
+            t = text.lower().strip()
+            words = re.findall(r"[\w\u0600-\u06ff\u0900-\u097f]+", t)
+            short_ok = any(w in APPROVE_W for w in words) and len(words) <= 6
+            if jarvis.enabled():
+                # 'theek hai' after a video = approval, exactly as before; but if Jarvis just asked
+                # a question, the 'ok' is an answer to Jarvis, so Jarvis decides.
+                if short_ok and not jarvis.last_was_question():
+                    approve(text)
+                elif text or msg.get("voice") or msg.get("audio"):
+                    jarvis.reply(msg)
+            elif text:
+                handle(text)
         except urllib.error.HTTPError as e:
             say(f"⚠️ GitHub ne mana kar diya (error {e.code}). Shayad GH_TOKEN ki ijazat kam hai.")
         except Exception as e:  # noqa: BLE001
@@ -328,7 +335,42 @@ def main():
             say(f"🎞 {len(media)} clip/tasveer mil gayi. Library mein save kar ke check kar raha hoon, 3-5 minute mein report yahin aaye gi.")
         except Exception as e:  # noqa: BLE001
             say(f"⚠️ Clips save nahi ho sakin ({err(e)}).")
-    print(f"handled {len(updates)} message(s)")
+
+
+def main():
+    """Without arguments: read new messages once. With --listen N: keep listening for N minutes,
+    so replies come within seconds (GitHub starts the next listener when this one ends)."""
+    if not TG:
+        print("TELEGRAM_TOKEN secret missing")
+        return 1
+    minutes = int(sys.argv[sys.argv.index("--listen") + 1]) if "--listen" in sys.argv else 0
+    end = time.time() + minutes * 60
+    import jarvis
+    if jarvis.enabled() and GH and OWNER:
+        jarvis.load_history()
+    offset, handled = None, 0
+    while True:
+        wait = max(0, min(50, int(end - time.time()))) if minutes else 0
+        params = {"timeout": wait, "allowed_updates": '["message"]'}
+        if offset:
+            params["offset"] = offset
+        try:
+            updates = call(f"https://api.telegram.org/bot{TG}/getUpdates",
+                           urllib.parse.urlencode(params).encode(), timeout=wait + 20).get("result", [])
+        except Exception as e:  # noqa: BLE001
+            print("getUpdates failed:", err(e))
+            updates = []
+            time.sleep(5)
+        if updates:
+            offset = updates[-1]["update_id"] + 1
+            tg("getUpdates", offset=offset, timeout=0)  # mark as read first: no double actions
+            process(updates)
+            handled += len(updates)
+            if jarvis.enabled():
+                jarvis.save_history()
+        if time.time() >= end:
+            break
+    print(f"handled {handled} message(s)")
     return 0
 
 

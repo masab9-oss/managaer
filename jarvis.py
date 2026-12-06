@@ -1,0 +1,399 @@
+"""Jarvis: the AI brain of the Manager bot.
+
+Uses Google's official Gemini API (free tier, key in the JARVIS_GEMINI_KEY secret) with function
+calling, so Masab can give any order in Roman Urdu / Hindi / Urdu, by text or voice note, and the
+bot does the work itself through GitHub (run workflows, read status and logs, read/write files).
+
+Private things (chat history, Jarvis's own notes) are kept in the PRIVATE Islami-Waqiat repo under
+jarvis/, never in this public repository or its logs.
+"""
+import base64
+import json
+import os
+import re
+import subprocess
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime, timezone
+
+import bot as B
+
+KEY = os.environ.get("JARVIS_GEMINI_KEY", "").strip()
+MODELS = ("gemini-flash-latest", "gemini-3.8-flash", "gemini-flash-lite-latest")
+PRIVATE = "Islami-Waqiat"
+HIST_PATH, MEM_PATH = "jarvis/history.json", "jarvis/memory.md"
+PUBLISH = re.compile(r"yt_|upload|reupload|seerah_fb|fb_post|ep_approve|ep_trim", re.I)
+history = []          # [{"role": "user"/"model", "text": ..., "at": ...}]
+_last_question = [0.0]  # time Jarvis last ended a reply with a question
+
+
+def enabled():
+    return bool(KEY)
+
+
+# ---------------------------------------------------------------- private storage
+def _get(repo, path, branch=None):
+    try:
+        cur = B.gh(f"{repo}/contents/{path}" + (f"?ref={branch}" if branch else ""))
+        return base64.b64decode(cur["content"]).decode("utf-8", "replace"), cur["sha"]
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None, None
+        raise
+
+
+def _put(repo, path, text, message, branch=None):
+    _, sha = _get(repo, path, branch)
+    body = {"message": message, "content": base64.b64encode(text.encode()).decode()}
+    if branch:
+        body["branch"] = branch
+    if sha:
+        body["sha"] = sha
+    B.gh(f"{repo}/contents/{path}", body, "PUT")
+
+
+DATA = "jarvis-data"   # own branch, so Jarvis's saves never clash with video workflows pushing to main
+
+
+def _ensure_branch():
+    try:
+        B.gh(f"{PRIVATE}/git/ref/heads/{DATA}")
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            raise
+        sha = B.gh(f"{PRIVATE}/git/ref/heads/main")["object"]["sha"]
+        B.gh(f"{PRIVATE}/git/refs", {"ref": f"refs/heads/{DATA}", "sha": sha}, "POST")
+
+
+def load_history():
+    try:
+        _ensure_branch()
+        txt, _ = _get(PRIVATE, HIST_PATH, DATA)
+        history[:] = json.loads(txt)[-30:] if txt else []
+    except Exception:  # noqa: BLE001
+        history[:] = []
+
+
+def save_history():
+    try:
+        _put(PRIVATE, HIST_PATH, json.dumps(history[-30:], ensure_ascii=False, indent=0), "Jarvis chat history", DATA)
+    except Exception as e:  # noqa: BLE001
+        print("history save failed:", B.err(e))
+
+
+# ---------------------------------------------------------------- tools Jarvis can use
+def t_status():
+    out = {}
+    try:
+        runs = B.gh(f"{PRIVATE}/actions/runs?per_page=15").get("workflow_runs", [])
+        out["recent_runs_islami_waqiat"] = [
+            {"id": r["id"], "workflow": r.get("path", "").split("/")[-1], "status": r.get("status"),
+             "result": r.get("conclusion"), "started_pkt": B.pk_time(r.get("created_at"))} for r in runs]
+    except Exception as e:  # noqa: BLE001
+        out["runs_error"] = B.err(e)
+    for f in ("long/youtube.json", "long/yt_plan.json", "long/approvals.json", "long/fb_posted.json"):
+        try:
+            txt, _ = _get(PRIVATE, f)
+            out[f] = (txt or "")[-1500:]
+        except Exception as e:  # noqa: BLE001
+            out[f] = B.err(e)
+    return out
+
+
+def t_list_runs(repo=PRIVATE, workflow=""):
+    path = f"{repo}/actions/workflows/{workflow}/runs?per_page=10" if workflow else f"{repo}/actions/runs?per_page=10"
+    runs = B.gh(path).get("workflow_runs", [])
+    return [{"id": r["id"], "workflow": r.get("path", "").split("/")[-1], "status": r.get("status"),
+             "result": r.get("conclusion"), "started_pkt": B.pk_time(r.get("created_at")),
+             "trigger": r.get("event")} for r in runs]
+
+
+def t_list_workflows(repo=PRIVATE):
+    wfs = B.gh(f"{repo}/actions/workflows?per_page=100").get("workflows", [])
+    return [{"file": w["path"].split("/")[-1], "name": w["name"], "state": w["state"]} for w in wfs]
+
+
+def t_run_workflow(repo, workflow, inputs=None, masab_confirmed=False):
+    if PUBLISH.search(workflow) and not masab_confirmed:
+        return {"error": "Ye workflow kuch publish/upload karta hai. Pehle Masab se saaf haan lo, phir "
+                         "masab_confirmed=true ke saath dobara chalao."}
+    body = {"ref": "main"}
+    if inputs:
+        body["inputs"] = {k: str(v) for k, v in inputs.items()}
+    B.gh(f"{repo}/actions/workflows/{workflow}/dispatches", body, "POST")
+    return {"ok": True, "note": "Run shuru ho gaya. 10-20 second baad list_runs se uska id/haal mil jayega."}
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+def t_run_log(repo, run_id):
+    jobs = B.gh(f"{repo}/actions/runs/{run_id}/jobs").get("jobs", [])
+    out = []
+    for j in jobs[:3]:
+        failed = [s["name"] for s in j.get("steps", []) if s.get("conclusion") == "failure"]
+        item = {"job": j["name"], "result": j.get("conclusion"), "failed_steps": failed}
+        if j.get("conclusion") == "failure":
+            try:
+                req = urllib.request.Request(
+                    f"https://api.github.com/repos/{B.OWNER}/{repo}/actions/jobs/{j['id']}/logs",
+                    headers={"Authorization": f"Bearer {B.GH}", "User-Agent": "manager-bot"})
+                try:
+                    urllib.request.build_opener(_NoRedirect).open(req, timeout=40)
+                    loc = None
+                except urllib.error.HTTPError as e:
+                    loc = e.headers.get("Location")
+                if loc:
+                    with urllib.request.urlopen(loc, timeout=60, context=B.CTX) as r:
+                        log = r.read().decode("utf-8", "replace")
+                    item["log_tail"] = "\n".join(l[29:] if l[:4].isdigit() else l for l in log.splitlines()[-60:])
+            except Exception as e:  # noqa: BLE001
+                item["log_error"] = B.err(e)
+        out.append(item)
+    return out
+
+
+def t_list_files(repo, path=""):
+    items = B.gh(f"{repo}/contents/{path}")
+    if isinstance(items, dict):
+        items = [items]
+    return [{"name": i["name"], "type": i["type"], "size": i.get("size")} for i in items[:200]]
+
+
+def t_read_file(repo, path):
+    txt, _ = _get(repo, path)
+    if txt is None:
+        return {"error": "file nahi mili"}
+    return {"content": txt[:30000], "cut": len(txt) > 30000}
+
+
+def t_write_file(repo, path, content, message="Jarvis edit"):
+    p = path.lower()
+    if p.startswith(".github/") or (repo.lower() == "managaer" and p.endswith(".py")):
+        return {"error": "Bot ka apna code aur workflow files main khud nahi badalta (galti se bot band ho sakta hai)."}
+    if len(content) > 200000:
+        return {"error": "file bohot bari hai"}
+    _put(repo, path, content, message)
+    return {"ok": True}
+
+
+def t_remember(note):
+    txt, _ = _get(PRIVATE, MEM_PATH, DATA)
+    stamp = datetime.now(B.PKT).strftime("%d %b %Y")
+    _put(PRIVATE, MEM_PATH, (txt or "# Jarvis notes\n") + f"- ({stamp}) {note.strip()}\n", "Jarvis note", DATA)
+    return {"ok": True}
+
+
+def t_approve_episode(text="theek hai"):
+    B.approve(text)
+    return {"ok": True, "note": "Approval save ho gayi aur Masab ko confirmation chala gaya."}
+
+
+def t_web_search(query):
+    body = {"contents": [{"parts": [{"text": query}]}], "tools": [{"google_search": {}}]}
+    return {"answer": _gemini(body) or "search se jawab nahi mila"}
+
+
+TOOLS = {
+    "status": (t_status, "Seerah/Islami Waqiat ka poora haal: aakhri runs, youtube.json, upload plan, approvals.", {}),
+    "list_runs": (t_list_runs, "Kisi repo ke aakhri GitHub Actions runs (optional: ek workflow file).",
+                  {"repo": "string", "workflow": "string"}),
+    "list_workflows": (t_list_workflows, "Repo ki saari workflow files.", {"repo": "string"}),
+    "run_workflow": (t_run_workflow, "Workflow chalana (workflow_dispatch). inputs = us workflow ke inputs (pehle "
+                     "read_file se .github/workflows/<file> dekh lo agar inputs ka pata na ho). Upload/publish wale "
+                     "workflows ke liye masab_confirmed=true sirf tab jab Masab ne saaf haan kaha ho.",
+                     {"repo": "string", "workflow": "string", "inputs": "object", "masab_confirmed": "boolean"}),
+    "run_log": (t_run_log, "Kisi run ki jobs, fail steps aur fail log ka aakhri hissa.",
+                {"repo": "string", "run_id": "integer"}),
+    "list_files": (t_list_files, "Repo ke folder ki files.", {"repo": "string", "path": "string"}),
+    "read_file": (t_read_file, "Repo ki file parhna.", {"repo": "string", "path": "string"}),
+    "write_file": (t_write_file, "Repo mein file likhna/badalna (poora naya content).",
+                   {"repo": "string", "path": "string", "content": "string", "message": "string"}),
+    "remember": (t_remember, "Koi baat hamesha ke liye yaad rakhna (Masab ki pasand, faisle, hidayat).",
+                 {"note": "string"}),
+    "approve_episode": (t_approve_episode, "Masab ne Telegram par bheji gayi nayi Seerah qist ki video "
+                        "approve ki (sirf jab wo saaf video ki manzoori de).", {"text": "string"}),
+    "web_search": (t_web_search, "Internet par taaza maloomat dhoondna (Google).", {"query": "string"}),
+}
+REQUIRED = {"list_runs": ["repo"], "list_workflows": ["repo"], "run_workflow": ["repo", "workflow"],
+            "run_log": ["repo", "run_id"], "list_files": ["repo"], "read_file": ["repo", "path"],
+            "write_file": ["repo", "path", "content"], "remember": ["note"], "web_search": ["query"]}
+
+
+def _decls():
+    out = []
+    for name, (_, desc, params) in TOOLS.items():
+        d = {"name": name, "description": desc}
+        if params:
+            d["parameters"] = {"type": "object", "properties": {k: {"type": v} for k, v in params.items()},
+                               "required": REQUIRED.get(name, [])}
+        out.append(d)
+    return out
+
+
+# ---------------------------------------------------------------- Gemini
+def _gemini(body, raw=False):
+    body.setdefault("generationConfig", {"temperature": 0.4, "maxOutputTokens": 4096})
+    data = json.dumps(body).encode()
+    for model in MODELS:
+        try:
+            r = B.call(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                       data, {"Content-Type": "application/json", "x-goog-api-key": KEY}, timeout=90)
+            content = r["candidates"][0]["content"]
+            if raw:
+                return content
+            return "".join(p.get("text", "") for p in content.get("parts", []) if not p.get("thought")).strip()
+        except Exception as e:  # noqa: BLE001
+            print("gemini", model, B.err(e))
+            continue
+    return None
+
+
+def _system():
+    try:
+        mem, _ = _get(PRIVATE, MEM_PATH, DATA)
+    except Exception:  # noqa: BLE001
+        mem = None
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "MEMORY.md"), encoding="utf-8") as f:
+            project = f.read()[-16000:]
+    except OSError:
+        project = ""
+    now = datetime.now(B.PKT).strftime("%A %d %b %Y, %I:%M %p")
+    return f"""Tum JARVIS ho: Masab ka zaati AI assistant, Telegram par. Masab Pakistan mein hai (waqt ab: {now} PKT).
+Wo Roman Urdu / Hindi / Urdu mein likhta ya bolta hai. Tum hamesha seedhi, mukhtasar, dostana Roman Urdu mein jawab do
+(zyada se zyada 6-8 lines, jab tak lambi cheez na maangi jaye).
+
+Kaam karne ka tareeqa:
+- Masab jo hukm de, tum KHUD apne tools se karo (status dekhna, workflow chalana, log parhna, file parhna/likhna,
+  web search). Kabhi mat kaho "Claude se poocho" ya "Claude ke paas jao". Tum khud zimmedar ho.
+- Agar koi kaam waqai tumhare tools se mumkin nahi, to saaf batao kya nahi ho saka aur kya mumkin hai; jhoot mat bolo
+  ke kaam ho gaya. Kisi run ka natija tab hi batao jab tool se dekh liya ho.
+- Likhne ke kaam (scripts, image prompts, titles, descriptions, Shorts facts, Islami maloomat) tum khud likho.
+  Islami baaton mein sirf sahih, mashhoor riwayat; shak ho to bata do.
+- Masab ki koi nayi pasand, faisla ya hidayat ho to `remember` tool se yaad rakho.
+- Lambe kaam (video build/upload) GitHub par chalte hain; shuru kar ke batao ke kitni der lagegi aur natija Telegram
+  par khud aa jayega.
+
+SAKHT USOOL (kabhi mat todna):
+1. YouTube/Facebook par kuch bhi upload/publish/delete sirf Masab ki saaf ijazat ke baad. Seerah qist sirf Masab ke
+   approve karne ke baad (lambi videos 8:30 PM PKT par jati hain).
+2. Har YouTube upload ki video language AUR audio language Urdu (ur). Upload ke baad metadata kabhi edit mat karo.
+3. Kisi chalti hui video ko tab tak delete mat karo jab tak nayi wali process na ho jaye aur Masab OK na kare.
+4. Seerah video mein har lamhe ki tasveer bilkul wahi ho jo narration keh rahi hai.
+5. Koi secret/password/API key kabhi chat mein mat likho.
+
+Repos (owner {B.OWNER}): Islami-Waqiat (private: Islami Waqiat Shorts make.yml, Hairat Facts facts.yml,
+Seerah episodes: ep_build.yml, ep_send.yml, ep_trim.yml, ep_approve.yml, yt_long.yml, yt_pending.yml, notify.yml,
+clips.yml; files long/epNN.json, long/youtube.json, long/yt_plan.json, long/approvals.json),
+managaer (yeh bot), newspulse (purana news page, band), halal-trader.
+
+Tumhari apni yaad-dasht (jarvis/memory.md):
+{mem or '(abhi khaali)'}
+
+Project ki purani notes (MEMORY.md, aakhri hissa):
+{project}"""
+
+
+def _voice_part(msg):
+    v = msg.get("voice") or msg.get("audio")
+    if not v or v.get("file_size", 0) > 15_000_000:
+        return None
+    fp = B.tg("getFile", file_id=v["file_id"])["result"]["file_path"]
+    with urllib.request.urlopen(f"https://api.telegram.org/file/bot{B.TG}/{fp}", timeout=60, context=B.CTX) as r:
+        audio = r.read()
+    mime = v.get("mime_type") or "audio/ogg"
+    return {"inline_data": {"mime_type": mime, "data": base64.b64encode(audio).decode()}}
+
+
+def _speak(text):
+    """Send a voice note (Microsoft Urdu voice via edge-tts, free). Silently skip if not available."""
+    clean = re.sub(r"[*_`#>\[\]]", "", text)[:1500]
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            mp3 = os.path.join(d, "reply.mp3")
+            subprocess.run(["edge-tts", "--voice", "ur-PK-UzmaNeural", "--text", clean, "--write-media", mp3],
+                           check=True, timeout=90, capture_output=True)
+            subprocess.run(["curl", "-s", "-o", "/dev/null", "-F", f"chat_id={B.CHAT}", "-F", f"voice=@{mp3}",
+                            f"https://api.telegram.org/bot{B.TG}/sendVoice"], check=True, timeout=90)
+    except Exception as e:  # noqa: BLE001
+        print("voice failed:", type(e).__name__)
+
+
+def last_was_question(within=900):
+    return time.time() - _last_question[0] < within
+
+
+def reply(msg):
+    """Answer one Telegram message (text or voice) with tools. Returns True if handled."""
+    text = (msg.get("text") or msg.get("caption") or "").strip()
+    voice = None
+    if msg.get("voice") or msg.get("audio"):
+        try:
+            voice = _voice_part(msg)
+        except Exception as e:  # noqa: BLE001
+            B.say(f"⚠️ Voice note download nahi ho saka ({B.err(e)}). Likh kar bhej dein.")
+            return True
+    contents = []
+    for h in history[-20:]:
+        contents.append({"role": h["role"], "parts": [{"text": h["text"]}]})
+    parts = []
+    if voice:
+        parts.append(voice)
+        parts.append({"text": "(Masab ka voice note. Pehli line mein likho 'Aap ne kaha: <mukhtasar>' phir jawab do. "
+                              "Jawab Urdu script (اردو) mein likho kyun ke ye awaz mein bhi suna jayega.)"})
+    if text:
+        parts.append({"text": text})
+    contents.append({"role": "user", "parts": parts})
+    tg_action()
+    final, system = None, _system()
+    for _ in range(8):
+        content = _gemini({"systemInstruction": {"parts": [{"text": system}]}, "contents": contents,
+                           "tools": [{"functionDeclarations": _decls()}],
+                           "generationConfig": {"temperature": 0.4, "maxOutputTokens": 4096}}, raw=True)
+        if not content:
+            break
+        calls = [p["functionCall"] for p in content.get("parts", []) if p.get("functionCall")]
+        if not calls:
+            final = "".join(p.get("text", "") for p in content.get("parts", []) if not p.get("thought")).strip()
+            break
+        contents.append(content)
+        responses = []
+        for c in calls:
+            fn = TOOLS.get(c.get("name"), (None,))[0]
+            print("tool:", c.get("name"))
+            try:
+                res = fn(**(c.get("args") or {})) if fn else {"error": "aisa tool nahi hai"}
+            except urllib.error.HTTPError as e:
+                res = {"error": f"GitHub error {e.code}"}
+            except Exception as e:  # noqa: BLE001
+                res = {"error": type(e).__name__ + ": " + str(e)[:200]}
+            fr = {"name": c.get("name"), "response": {"result": res}}
+            if c.get("id"):
+                fr["id"] = c["id"]
+            responses.append({"functionResponse": fr})
+        contents.append({"role": "user", "parts": responses})
+        tg_action()
+    if not final:
+        B.say("⚠️ Abhi mera AI (Gemini) jawab nahi de raha, shayad aaj ki free limit khatam ho gayi ya "
+              "internet masla hai. Thori der baad dobara likhein. Approval ('theek hai') aur tasveerein phir bhi kaam karti hain.")
+        return True
+    B.say(final)
+    if voice:
+        _speak(final)
+    stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    history.append({"role": "user", "text": text or "(voice note)", "at": stamp})
+    history.append({"role": "model", "text": final[:3000], "at": stamp})
+    _last_question[0] = time.time() if final.rstrip().endswith(("?", "؟")) else 0.0
+    return True
+
+
+def tg_action():
+    try:
+        B.tg("sendChatAction", chat_id=B.CHAT, action="typing")
+    except Exception:  # noqa: BLE001
+        pass
