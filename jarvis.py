@@ -92,8 +92,9 @@ def _repo(r):
     """Accept 'masab9-oss/Islami-Waqiat', 'islami waqiat', URLs etc. -> bare repo name."""
     r = (r or PRIVATE).strip().rstrip("/").split("/")[-1].replace(" ", "-")
     k = re.sub(r"[^a-z0-9]", "", r.lower())
-    return {"islamiwaqiat": PRIVATE, "managaer": "managaer", "manager": "managaer", "newspulse": "newspulse",
-            "halaltrader": "halal-trader"}.get(k, r)
+    known = {"islamiwaqiat": PRIVATE, "managaer": "managaer", "manager": "managaer", "newspulse": "newspulse",
+             "halaltrader": "halal-trader"}
+    return known.get(k, PRIVATE)     # owner name or anything unknown -> the main repo (no wasted 404 loops)
 
 
 def _wf(w):
@@ -404,9 +405,9 @@ TOOLS = {
                    "saari intezar wali qistein. ep_send.yml khud mat chalao, hamesha ye tool.", {"ep": "string"}),
     "web_search": (t_web_search, "Internet par taaza maloomat dhoondna (Google).", {"query": "string"}),
 }
-REQUIRED = {"approve_episode": ["ep"], "build_episode": ["ep"], "seerah_missing": ["ep"], "list_runs": ["repo"], "list_workflows": ["repo"], "run_workflow": ["repo", "workflow"],
-            "run_log": ["repo", "run_id"], "list_files": ["repo"], "read_file": ["repo", "path"],
-            "write_file": ["repo", "path", "content"], "remember": ["note"], "web_search": ["query"]}
+REQUIRED = {"approve_episode": ["ep"], "build_episode": ["ep"], "seerah_missing": ["ep"], "run_workflow": ["workflow"],
+            "run_log": ["run_id"], "read_file": ["path"],
+            "write_file": ["path", "content"], "remember": ["note"], "web_search": ["query"]}
 
 
 def _decls():
@@ -477,6 +478,19 @@ def _gemini_once(body, raw=False):
             print(f"gemini {model} {B.err(e)} {time.time() - t0:.1f}s {detail}")
             continue
     return None
+
+
+def _system_short():
+    now = datetime.now(B.PKT).strftime("%a %d %b %Y %I:%M %p")
+    mem = (_read_local(MEM_PATH) or "")[-800:]
+    return f"""Tum JARVIS ho, Masab ka Telegram assistant (Pakistan, {now} PKT). Hamesha mukhtasar Roman Urdu (max 6 lines).
+Kaam khud tools se karo; kabhi "Claude se poocho" mat kaho. Tool chalaye baghair "kar diya/kar raha hoon" mat kaho.
+Masab ka "ok/theek hai/haan/ok bhejo" = tumhari pichli tajweez par abhi amal karo (upload approval nahi).
+Repo hamesha "Islami-Waqiat" (tools mein repo khaali chhor do). 1-2 tools kaafi; files mat khangalo.
+Seerah: build_episode(ep) se video, send_video(ep) se Telegram par bhejo, pictures se tasveeron ka haal (answer_text hi bhejo),
+status se haal. Upload sirf Masab ki likhi saaf haan par; YouTube upload ki language hamesha Urdu.
+Workflows: make.yml (Islami Shorts), facts.yml (Hairat Facts), notify.yml. Islami baatein sirf sahih riwayat se.
+Yaad: {mem}"""
 
 
 def _system(short=False):
@@ -643,6 +657,8 @@ def _run_tool(name, args):
 
 def _run_tool_inner(name, args):
     args = dict(args or {})
+    if "repo" in TOOLS.get(name, (None, None, {}))[2]:
+        args.setdefault("repo", PRIVATE)
     if "repo" in args:
         args["repo"] = _repo(args["repo"])
     if args.get("workflow"):
@@ -684,9 +700,9 @@ def _groq_reply(system, text, voice, told):
         if not heard:
             return None
         text = f"(voice note, Masab ne kaha:) {heard}\n(Pehli line 'Aap ne kaha: ...' likho. Jawab Urdu script mein.)\n{text}"
-    tools = [{"type": "function", "function": {"name": d["name"], "description": d["description"],
+    tools = [{"type": "function", "function": {"name": d["name"], "description": d["description"][:90],
               "parameters": d.get("parameters", {"type": "object", "properties": {}})}} for d in _decls()]
-    msgs = [{"role": "system", "content": _system(short=True)[:4500]}]   # Groq free tier: 8000 tokens/MINUTE
+    msgs = [{"role": "system", "content": _system_short()}]   # Groq free tier: 8000 tokens/MINUTE -> keep tiny
     msgs += [{"role": "assistant" if h["role"] == "model" else "user", "content": h["text"][:400]} for h in history[-6:]]
     msgs.append({"role": "user", "content": text})
     for step in range(7):
@@ -1019,7 +1035,7 @@ def selftest():
     # message routing in bot.py (approval rules, pictures)
     routed = []
     real_reply, real_approve = globals()["reply"], B.approve
-    globals()["reply"] = lambda m: routed.append("jarvis")
+    globals()["reply"] = lambda m, last_try=True: routed.append("jarvis") or True
     B.approve = lambda t, ep=None: routed.append(f"approve:{ep}")
 
     def route(**m):
