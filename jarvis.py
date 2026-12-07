@@ -314,6 +314,7 @@ def picture_report():
 
 
 STATUS_Q = re.compile(r"status|stat[ae]s|report|haal|hal\b|kya chal|update do|स्टेटस|रिपोर्ट|हाल|اسٹیٹس|حال|رپورٹ", re.I)
+EP_ASK = re.compile(r"kya hua|kahan|kab|mukammal|tayyar|ready|ban gayi|bani|کیا ہوا|کب|مکمل|تیار|क्या हुआ|कब|मुकम्मल|तैयार|बनी", re.I)
 WF_NAMES = {"make.yml": "Islami Short", "facts.yml": "Hairat Facts", "yt_pending.yml": "Shorts upload",
             "yt_long.yml": "Seerah YouTube upload", "ep_build.yml": "Seerah video banana", "ep_send.yml": "Video Telegram par",
             "clips.yml": "Tasveerein save", "ep_approve.yml": "Approval"}
@@ -363,6 +364,68 @@ def status_report():
     pics = [l for l in picture_report().splitlines()[1:] if "baqi beats" in l]
     if pics:
         L.append("\n🖼 Tasveerein baqi:\n" + "\n".join(pics))
+    return "\n".join(L)
+
+
+EP_NUM = {"ek": 1, "aik": 1, "do": 2, "teen": 3, "char": 4, "chaar": 4, "panch": 5, "paanch": 5, "chhe": 6, "che": 6,
+          "saat": 7, "aath": 8, "nau": 9, "das": 10, "ایک": 1, "دو": 2, "تین": 3, "چار": 4, "پانچ": 5, "چھ": 6,
+          "سات": 7, "آٹھ": 8, "نو": 9, "دس": 10, "एक": 1, "दो": 2, "तीन": 3, "चार": 4, "पांच": 5, "पाँच": 5, "छह": 6,
+          "छः": 6, "सात": 7, "आठ": 8, "नौ": 9, "दस": 10}
+EP_RE = re.compile(r"(?:\bep|episode|epi?sod|qist|قسط|ایپی?سوڈ|اپی?سوڈ|एपिसोड|एपीसोड|क़िस्त|किस्त)\s*(?:no\.?|number|نمبر|नंबर)?\s*"
+                   r"(\d{1,2}|[\u06f0-\u06f9\u0660-\u0669]{1,2}|" + "|".join(sorted(EP_NUM, key=len, reverse=True)) + r")(?!\w)", re.I)
+
+
+def ep_in(text):
+    """Episode number named in a message ('Ep5', 'episode 5', 'ایپیسوڈ پانچ', 'एपिसोड 5'), else None."""
+    m = EP_RE.search(text or "")
+    if not m:
+        return None
+    w = m.group(1).lower()
+    if w in EP_NUM:
+        return f"{EP_NUM[w]:02d}"
+    w = w.translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+    return f"{int(w):02d}"
+
+
+def episode_report(n):
+    """Everything about ONE episode, by code: YouTube, plan, approval, video, pictures."""
+    n = str(n).zfill(2)[-2:]
+    L = [f"🎬 Ep{int(n)} ka haal (seedha GitHub se, abhi):"]
+    try:
+        yt = json.loads(_get(PRIVATE, "long/youtube.json")[0] or "{}").get("episodes", {})
+        plan = {k: v for k, v in json.loads(_get(PRIVATE, "long/yt_plan.json")[0] or "{}").items() if not k.startswith("_")}
+        rel = {a["name"] for a in B.gh(f"{PRIVATE}/releases/tags/seerah").get("assets", [])}
+    except Exception as e:  # noqa: BLE001
+        return f"⚠️ Abhi GitHub se Ep{int(n)} ka haal nahi mil saka ({B.err(e)}). Thori der baad poochein."
+    now = datetime.now(timezone.utc)
+    today = now.strftime("%Y-%m-%d")
+    days = [k for k, v in sorted(plan.items()) if str(v).zfill(2) == n]
+    future = [k for k in days if k > today or (k == today and now.hour * 60 + now.minute < 15 * 60 + 40)]
+    if n in yt and not future:
+        vid = yt[n] if isinstance(yt[n], str) else (yt[n] or {}).get("id", "")
+        L.append("• YouTube par: ✅ lag chuki" + (f" (youtu.be/{vid})" if vid else ""))
+    if future:
+        L.append("• YouTube upload: 📅 " + datetime.strptime(future[0], "%Y-%m-%d").strftime("%d %b") + " raat 8:30 PM")
+    if f"ep{n}.mp4" in rel:
+        L.append("• Video: ✅ ban chuki aur aap approve kar chuke" + ("" if (n in yt or future) else
+                 " (agli khaali tareekh par raat 8:30 PM upload hogi)"))
+    elif f"ep{n}_draft.mp4" in rel:
+        L.append("• Video: ✅ ban chuki, ⏳ aap ki approval ka intezar (video par reply 'theek hai' ya likhein "
+                 f"'Ep{int(n)} theek hai'; dekhni ho to 'Ep{int(n)} ki video bhejo')")
+    try:
+        r = t_seerah_missing(n)
+    except Exception as e:  # noqa: BLE001
+        r = {"error": B.err(e)}
+    if "error" in r:
+        if not (n in yt or f"ep{n}.mp4" in rel):
+            L.append("• Is qist ki script/file abhi tayyar nahi.")
+    elif not (n in yt or f"ep{n}.mp4" in rel):
+        need = r["pictures_placed"] + len(r["missing_pictures"])
+        miss = [str(x["beat"]) for x in r["missing_pictures"]]
+        L.append(f"• Tasveerein: {r['pictures_placed']}/{need} lagi hui" +
+                 (", ✅ saari mukammal" if not miss else ", baqi beats: " + ", ".join(miss)))
+        if not miss and f"ep{n}_draft.mp4" not in rel:
+            L.append(f"• Video abhi nahi bani. Banwani ho to likhein: 'Ep{int(n)} bana do'")
     return "\n".join(L)
 
 
@@ -651,12 +714,23 @@ def _urdu_script(text):
     return (out or text).strip()
 
 
+_tts_out = {}   # model -> time its daily free limit is back (Google resets ~08:00 UTC)
+
+
+def _next_reset():
+    now = datetime.now(timezone.utc)
+    r = now.replace(hour=8, minute=5, second=0, microsecond=0)
+    return (r if r > now else r + timedelta(days=1)).timestamp()
+
+
 def _gemini_voice(urdu, mp3):
     """Same warm Charon voice as the Seerah videos (Gemini TTS). False if the free limit is out."""
     if not KEY:
         return False
     style = "Read this in a warm, natural, friendly Pakistani Urdu voice, like a helpful friend talking:\n\n"
     for model in TTS_MODELS:
+        if _tts_out.get(model, 0) > time.time():
+            continue
         body = {"contents": [{"parts": [{"text": style + urdu}]}],
                 "generationConfig": {"responseModalities": ["AUDIO"], "speechConfig": {
                     "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": "Charon"}}}}}
@@ -666,7 +740,14 @@ def _gemini_voice(urdu, mp3):
                        timeout=90)
             pcm = base64.b64decode(r["candidates"][0]["content"]["parts"][0]["inlineData"]["data"])
         except Exception as e:  # noqa: BLE001
-            print("gemini voice", model, B.err(e))
+            err = B.err(e)
+            try:
+                err += " " + e.read().decode("utf-8", "ignore")[:600]
+            except Exception:  # noqa: BLE001
+                pass
+            print("gemini voice", model, err[:60])
+            if "429" in err:   # daily free limit used up: don't wait on it again until the reset
+                _tts_out[model] = _next_reset() if re.search(r"per.?day|PerDay|daily", err, re.I) else time.time() + 120
             continue
         if len(pcm) < 24000:
             continue
@@ -690,7 +771,8 @@ def _speak(text):
         with tempfile.TemporaryDirectory() as d:
             mp3 = os.path.join(d, "reply.mp3")
             if not _gemini_voice(urdu, mp3):
-                subprocess.run(["edge-tts", "--voice", "ur-PK-UzmaNeural", "--rate=-5%", "--text", urdu,
+                # backup = a MALE Urdu voice (closest to Charon), never the female one
+                subprocess.run(["edge-tts", "--voice", "ur-PK-AsadNeural", "--rate=-5%", "--text", urdu,
                                 "--write-media", mp3], check=True, timeout=90, capture_output=True)
                 print("voice: edge")
             subprocess.run(["curl", "-s", "-o", "/dev/null", "-F", f"chat_id={B.CHAT}", "-F", f"voice=@{mp3}",
@@ -742,7 +824,7 @@ def _groq_text(audio_b64, mime):
         with open(fp, "wb") as f:
             f.write(base64.b64decode(audio_b64))
         r = subprocess.run(["curl", "-s", "-H", f"Authorization: Bearer {GROQ}", "-F", f"file=@{fp}",
-                            "-F", "model=whisper-large-v3", "https://api.groq.com/openai/v1/audio/transcriptions"],
+                            "-F", "model=whisper-large-v3", "-F", "language=ur", "https://api.groq.com/openai/v1/audio/transcriptions"],
                            capture_output=True, timeout=90, text=True)
     return json.loads(r.stdout or "{}").get("text", "").strip()
 
@@ -816,8 +898,24 @@ def _groq_reply(system, text, voice, told):
 def reply(msg, last_try=True):
     """Answer one Telegram message (text or voice) with tools. Returns True if handled."""
     text = (msg.get("text") or msg.get("caption") or "").strip()
-    _current_text[0] = text
+    _current_text[0] = text          # only TYPED text can confirm an upload; a voice note never can
     _turn.clear()
+    heard = msg.get("_heard", "")
+    if not text and (msg.get("voice") or msg.get("audio")) and GROQ and not heard:
+        # voice note -> text first (Groq Whisper, big free limit), so voice gets the same exact answers as text
+        try:
+            tg_action()
+            v = _voice_part(msg)["inline_data"]
+            heard = _groq_text(v["data"], v["mime_type"])
+        except Exception as e:  # noqa: BLE001
+            print("whisper first:", type(e).__name__)
+            heard = ""
+        if heard:
+            msg["_heard"] = heard
+            B.say("🎤 Aap ne kaha: " + heard[:300])
+    if heard:
+        text = heard
+        msg["_from_voice"] = True
     last_bot = next((h["text"] for h in reversed(history) if h["role"] == "model"), "")
     wants_send = text and re.search(r"(video|vedio|vidio|ویڈیو|वीडियो|विडियो).*(bhej|bej|send|بھیج|भेज)|"
                                     r"(bhej|bej|send|بھیج|भेज).*(video|ویڈیو|वीडियो)", text, re.I)
@@ -832,6 +930,8 @@ def reply(msg, last_try=True):
         except Exception as e:  # noqa: BLE001
             rep = f"⚠️ Video banana shuru nahi ho saka ({B.err(e)})."
         B.say(rep)
+        if msg.get("_from_voice"):
+            _speak(rep)
         stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
         history.append({"role": "user", "text": text, "at": stamp})
         history.append({"role": "model", "text": rep, "at": stamp})
@@ -843,19 +943,27 @@ def reply(msg, last_try=True):
         except Exception as e:  # noqa: BLE001
             rep = f"⚠️ Video bhejna shuru nahi ho saka ({B.err(e)})."
         B.say(rep)
+        if msg.get("_from_voice"):
+            _speak(rep)
         stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
         history.append({"role": "user", "text": text, "at": stamp})
         history.append({"role": "model", "text": rep, "at": stamp})
         return True
-    if text and len(text) < 300 and (STATUS_Q.search(text) or PIC_Q.search(text)):
-        rep = picture_report() if (PIC_Q.search(text) and not STATUS_Q.search(text)) else status_report()
+    if text and len(text) < 300 and (STATUS_Q.search(text) or PIC_Q.search(text) or (ep_in(text) and EP_ASK.search(text))):
+        n = ep_in(text)
+        if n:
+            rep = episode_report(n)
+        else:
+            rep = picture_report() if (PIC_Q.search(text) and not STATUS_Q.search(text)) else status_report()
         B.say(rep)
+        if msg.get("_from_voice"):
+            _speak(rep)
         stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
         history.append({"role": "user", "text": text, "at": stamp})
         history.append({"role": "model", "text": rep, "at": stamp})
         return True
     voice = None
-    if msg.get("voice") or msg.get("audio"):
+    if (msg.get("voice") or msg.get("audio")) and not heard:
         try:
             voice = _voice_part(msg)
         except Exception as e:  # noqa: BLE001
@@ -880,7 +988,7 @@ def reply(msg, last_try=True):
     wants_voice = voice is None and re.search(r"voice|awaz|awaaz|aawaz|bol\s*kar|आवाज|आवाज़|वॉइस|वोइस|آواز|وائس", text, re.I)
     if GROQ:   # Groq first: its free limit is much bigger; Gemini is the backup
         final = _groq_reply(system, text + ("\n(Masab awaz mein jawab chahta hai: jawab Urdu script mein likho.)"
-                                            if wants_voice else ""), voice, told)
+                                            if (wants_voice or msg.get("_from_voice")) else ""), voice, told)
         told = told or _told[0]
     for _ in range(0 if final else 8):
         content = _gemini({"systemInstruction": {"parts": [{"text": system}]}, "contents": contents,
@@ -928,7 +1036,7 @@ def reply(msg, last_try=True):
         print("picture answer replaced by code report")
         final = picture_report()          # never let the AI state picture counts or beat numbers
     B.say(final)
-    if voice or re.search(r"voice|awaz|awaaz|aawaz|bol\s*kar|आवाज|आवाज़|वॉइस|वोइस|آواز|وائس", text, re.I):
+    if voice or msg.get("_from_voice") or re.search(r"voice|awaz|awaaz|aawaz|bol\s*kar|आवाज|आवाज़|वॉइस|वोइस|آواز|وائس", text, re.I):
         _speak(final)
     stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
     history.append({"role": "user", "text": text or "(voice note)", "at": stamp})
@@ -1013,9 +1121,10 @@ def selftest():
     check("other question -> AI answers", bool(out) and not out.startswith("⚠️"))
     out = ask("Ep6 ki kitni tasveerein baqi hain?")
     check("pictures question -> exact report from GitHub (no AI counting)", out.startswith("🖼") and "Ep6" in out)
-    for q in ("Ep5 ka kya haal hai, kitne beats baqi hain?", "एपिसोड 5 मुकम्मल है?", "Ep5 mein kya missing hai"):
+    for q in ("Ep5 ka kya haal hai, kitne beats baqi hain?", "एपिसोड 5 मुकम्मल है?", "Ep5 mein kya missing hai",
+              "ایپیسوڈ چھ کا کیا حال ہے", "Ep4 kab upload hogi?", "episode 6 tayyar hai?"):
         out = ask(q)
-        check(f"status question routed to code report: {q[:20]}", out.startswith("🖼"))
+        check(f"episode question -> exact episode report by code: {q[:20]}", out.startswith("🎬 Ep"))
     history.clear()
     history.append({"role": "user", "text": "Hairat Facts ki ek nayi video bana do", "at": ""})
     history.append({"role": "model", "text": "Main facts.yml chala kar Hairat Facts ki nayi video bana doon?", "at": ""})
@@ -1057,14 +1166,14 @@ def selftest():
         mp3 = os.path.join(d, "t.mp3")
         check("voice out: Charon (Gemini TTS)", _gemini_voice(urdu, mp3))
         edge = os.path.join(d, "e.mp3")
-        r = subprocess.run(["edge-tts", "--voice", "ur-PK-UzmaNeural", "--text", urdu, "--write-media", edge],
+        r = subprocess.run(["edge-tts", "--voice", "ur-PK-AsadNeural", "--text", urdu, "--write-media", edge],
                            capture_output=True, timeout=90)
-        check("voice out backup: Microsoft Urdu", r.returncode == 0 and os.path.exists(edge))
+        check("voice out backup: Microsoft Urdu MALE voice", r.returncode == 0 and os.path.exists(edge))
         q = mp3 if os.path.exists(mp3) else edge
         if os.path.exists(q):
             # voice in: a spoken question as if Masab sent a voice note
             qv = os.path.join(d, "q.mp3")
-            ok = _gemini_voice(_urdu_script("Ep4 ki video ka kya haal hai?"), qv) or subprocess.run(
+            ok = subprocess.run(
                 ["edge-tts", "--voice", "ur-PK-AsadNeural", "--text", "ایپیسوڈ چار کی ویڈیو کا کیا حال ہے؟",
                  "--write-media", qv], capture_output=True, timeout=90).returncode == 0
             data = base64.b64encode(open(qv, "rb").read()).decode()
