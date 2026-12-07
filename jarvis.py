@@ -1120,7 +1120,9 @@ def selftest():
     out = ask("aaj YouTube par kaunsi qist gayi?")
     check("other question -> AI answers", bool(out) and not out.startswith("⚠️"))
     out = ask("Ep6 ki kitni tasveerein baqi hain?")
-    check("pictures question -> exact report from GitHub (no AI counting)", out.startswith("🖼") and "Ep6" in out)
+    check("Ep6 pictures question -> exact Ep6 report (no AI counting)", out.startswith("🎬 Ep6") and "Tasveer" in out)
+    out = ask("kitni tasveerein baqi hain?")
+    check("pictures question -> exact report from GitHub (no AI counting)", out.startswith("🖼"))
     for q in ("Ep5 ka kya haal hai, kitne beats baqi hain?", "एपिसोड 5 मुकम्मल है?", "Ep5 mein kya missing hai",
               "ایپیسوڈ چھ کا کیا حال ہے", "Ep4 kab upload hogi?", "episode 6 tayyar hai?"):
         out = ask(q)
