@@ -728,9 +728,15 @@ def _gemini_voice(urdu, mp3):
     if not KEY:
         return False
     style = "Read this in a warm, natural, friendly Pakistani Urdu voice, like a helpful friend talking:\n\n"
-    for model in TTS_MODELS:
+    # ONE voice: always the first model's Charon (2.5 sounds different). Its per-minute limit -> wait and retry the
+    # same model; only when its DAILY limit is gone use the next one.
+    tries = [m for m in TTS_MODELS for _ in range(3 if m == TTS_MODELS[0] else 1)]
+    for model in tries:
         if _tts_out.get(model, 0) > time.time():
-            continue
+            w = _tts_out[model] - time.time()
+            if w > 75:
+                continue
+            time.sleep(w)
         body = {"contents": [{"parts": [{"text": style + urdu}]}],
                 "generationConfig": {"responseModalities": ["AUDIO"], "speechConfig": {
                     "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": "Charon"}}}}}
@@ -742,12 +748,14 @@ def _gemini_voice(urdu, mp3):
         except Exception as e:  # noqa: BLE001
             err = B.err(e)
             try:
-                err += " " + e.read().decode("utf-8", "ignore")[:600]
+                err += " " + e.read().decode("utf-8", "ignore")[:4000]
             except Exception:  # noqa: BLE001
                 pass
-            print("gemini voice", model, err[:60])
+            print("gemini voice", model, err[:12], "day-limit" if re.search(r"per.?day|PerDay|daily", err, re.I) else "")
             if "429" in err:   # daily free limit used up: don't wait on it again until the reset
-                _tts_out[model] = _next_reset() if re.search(r"per.?day|PerDay|daily", err, re.I) else time.time() + 120
+                d = re.search(r'retryDelay"?\s*:\s*"?(\d+)', err)
+                _tts_out[model] = (_next_reset() if re.search(r"per.?day|PerDay|daily", err, re.I)
+                                   else time.time() + min(int(d.group(1)) + 1 if d else 25, 70))
             continue
         if len(pcm) < 24000:
             continue
