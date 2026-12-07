@@ -364,8 +364,21 @@ def _decls():
 
 
 # ---------------------------------------------------------------- Gemini
+def _wait_for_free(models, limit=65):
+    """All models busy for a short while (per-minute limits)? Wait for the first one instead of failing."""
+    soon = [_slow[m] - time.time() for m in models if _slow.get(m, 0) > time.time()]
+    if not soon or len(soon) < len(models) or min(soon) > limit:
+        return False
+    print(f"all models busy, waiting {min(soon):.0f}s")
+    tg_action()
+    time.sleep(min(soon) + 1)
+    return True
+
+
 def _gemini(body, raw=False):
     out = _gemini_once(body, raw)
+    if out is None and _wait_for_free(MODELS):
+        out = _gemini_once(body, raw)
     if out is None and _limited[0] and not GROQ:
         print("all models rate-limited, waiting 40s")
         tg_action()
@@ -628,6 +641,8 @@ def _groq_reply(system, text, voice, told):
                         pass
                 print(f"groq {model} {B.err(e)} {detail}")
                 _slow[model] = time.time() + (90 if getattr(e, "code", 0) == 429 else 300)
+        if not r and _wait_for_free(GROQ_MODELS):
+            continue                      # a model came free again: try this step once more
         if not r:
             return None
         calls = r.get("tool_calls") or []
