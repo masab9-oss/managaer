@@ -262,7 +262,10 @@ def _unplaced_pictures(days=2):
     return {"count": len(new), "by_day": by_day}
 
 
-PIC_Q = re.compile(r"tasv?ee?r|tasw?ee?r|tasvir|pic|photo|image|clip|تصویر|تصاویر|तस्वीर|तसवीर|फोटो|पिक", re.I)
+PIC_Q = re.compile(r"tasv?ee?r|tasw?ee?r|tasvir|pic|photo|image|clip|beat|missing|baqi|baki|baaki|mukammal|"
+                   r"تصویر|تصاویر|بیٹ|باقی|मिसिंग|बाकी|बाक़ी|तस्वीर|तसवीर|फोटो|पिक|बीट", re.I)
+# what an AI answer must never contain: its own picture counts / beat lists
+PIC_A = re.compile(r"beat|missing|tasv?ee?r|tasw?ee?r|picture|تصویر|تصاویر|बीट|तस्वीर", re.I)
 
 
 def picture_report():
@@ -729,6 +732,9 @@ def reply(msg):
         B.say("⚠️ Abhi saare free AI (Groq + Google) ki limit poori ho gayi. 1-2 minute baad dobara likhein. "
               "Approval ('theek hai') aur tasveerein phir bhi kaam karti hain.")
         return True
+    if PIC_A.search(final) and re.search(r"\d", final):
+        print("picture answer replaced by code report")
+        final = picture_report()          # never let the AI state picture counts or beat numbers
     B.say(final)
     if voice or re.search(r"voice|awaz|awaaz|aawaz|bol\s*kar|आवाज|आवाज़|वॉइस|वोइस|آواز|وائس", text, re.I):
         _speak(final)
@@ -812,6 +818,9 @@ def selftest():
     check("text question -> answer with status tool", out and not out.startswith("⚠️") and "status" in tools)
     out = ask("Ep6 ki kitni tasveerein baqi hain?")
     check("pictures question -> exact report from GitHub (no AI counting)", out.startswith("🖼") and "Ep6" in out)
+    for q in ("Ep5 ka kya haal hai, kitne beats baqi hain?", "एपिसोड 5 मुकम्मल है?", "Ep5 mein kya missing hai"):
+        out = ask(q)
+        check(f"status question routed to code report: {q[:20]}", out.startswith("🖼"))
     history.clear()
     history.append({"role": "user", "text": "Hairat Facts ki ek nayi video bana do", "at": ""})
     history.append({"role": "model", "text": "Main facts.yml chala kar Hairat Facts ki nayi video bana doon?", "at": ""})
