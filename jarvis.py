@@ -310,6 +310,31 @@ def t_pictures():
     return _unplaced_pictures()
 
 
+def t_send_video(ep=""):
+    """Send episode video(s) to Masab on Telegram for review: all waiting drafts, or one episode."""
+    names = {a["name"] for a in B.gh(f"{PRIVATE}/releases/tags/seerah").get("assets", [])}
+    if ep and str(ep).strip().isdigit():
+        eps = [str(ep).strip().zfill(2)[-2:]]
+    else:
+        eps = sorted(re.findall(r"ep(\d\d)_draft\.mp4", " ".join(names)))
+    if not eps:
+        return {"ok": False, "answer_text": "ℹ️ Abhi koi nayi qist approval ke intezar mein nahi hai, is liye bhejne ko kuch nahi."}
+    sent, missing = [], []
+    for n in eps:
+        if f"ep{n}_draft.mp4" not in names and f"ep{n}.mp4" not in names:
+            missing.append(n)
+            continue
+        B.gh(f"{PRIVATE}/actions/workflows/ep_send.yml/dispatches", {"ref": "main", "inputs": {"episode": n}}, "POST")
+        sent.append(n)
+    txt = ""
+    if sent:
+        txt = ("📤 " + ", ".join("Ep" + str(int(n)) for n in sent) + " ki video bhejni shuru kar di. 3-5 minute mein yahin "
+               "aayegi. Pasand ho to us video par reply kar ke 'theek hai' likhein.")
+    if missing:
+        txt += ("\n" if txt else "") + "ℹ️ " + ", ".join("Ep" + str(int(n)) for n in missing) + " ki video abhi bani hi nahi."
+    return {"ok": bool(sent), "answer_text": txt}
+
+
 def t_web_search(query):
     body = {"contents": [{"parts": [{"text": query}]}], "tools": [{"google_search": {}}]}
     ans = _gemini_once(body)
@@ -348,6 +373,8 @@ TOOLS = {
                        {"ep": "string"}),
     "pictures": (lambda: {"answer_text": picture_report(), "note": "Ye text BILKUL waisa hi Masab ko bhejo, apni taraf se koi ginti mat badlo ya jodo."},
                  "Tasveeron ka haal (har qist ki lagi/baqi tasveerein). Is ka answer_text hi jawab hai.", {}),
+    "send_video": (t_send_video, "Qist ki video Masab ko Telegram par bhejna (dekhne/approve karne ke liye). ep khaali = "
+                   "saari intezar wali qistein. ep_send.yml khud mat chalao, hamesha ye tool.", {"ep": "string"}),
     "web_search": (t_web_search, "Internet par taaza maloomat dhoondna (Google).", {"query": "string"}),
 }
 REQUIRED = {"approve_episode": ["ep"], "seerah_missing": ["ep"], "list_runs": ["repo"], "list_workflows": ["repo"], "run_workflow": ["repo", "workflow"],
@@ -441,7 +468,9 @@ Kaam karne ka tareeqa:
 - Masab jo hukm de, tum KHUD apne tools se karo (status dekhna, workflow chalana, log parhna, file parhna/likhna,
   web search). Kabhi mat kaho "Claude se poocho" ya "Claude ke paas jao". Tum khud zimmedar ho.
 - KABHI mat kaho "shuru kar diya/karta hoon" jab tak usi waqt tool se kaam chala na diya ho. Pehle tool chalao, phir batao.
-- Agar tum ne koi kaam karne ki tajweez di aur Masab "ok/haan/theek hai/kar do" kahe, to wohi kaam abhi tools se karo.
+- MASAB KA "OK": jab Masab "ok", "theek hai", "haan", "ok bhejo" ya voice mein "ok" kahe (reply ho ya alag), to iska
+  matlab hai: tumhari PICHLI baat/tajweez par amal karo. Wohi kaam abhi tool se karo. Koi naya ya alag jawab mat do.
+  (Sirf "ok" se koi qist upload ke liye approve nahi hoti - wo sirf "EpN theek hai" ya video par reply se hoti hai.)
 - Kabhi mat kaho "thori der mein update dunga" - tum khud baad mein message nahi bhej sakte. Error aaye to usi waqt
   doosra tareeqa try karo (list_workflows se sahi naam), phir saaf batao kya hua.
 - Agar koi kaam waqai tumhare tools se mumkin nahi, to saaf batao kya nahi ho saka aur kya mumkin hai; jhoot mat bolo
@@ -573,7 +602,19 @@ def last_was_question(within=900):
     return time.time() - _last_question[0] < within
 
 
+ACTION_TOOLS = {"run_workflow", "send_video", "approve_episode", "write_file", "remember"}
+_turn = []   # (tool, ok, error) for the current message
+
+
 def _run_tool(name, args):
+    res = _run_tool_inner(name, args)
+    err = res.get("error") if isinstance(res, dict) else None
+    ok = not err and not (isinstance(res, dict) and res.get("ok") is False)
+    _turn.append((name, ok, err or ""))
+    return res
+
+
+def _run_tool_inner(name, args):
     args = dict(args or {})
     if "repo" in args:
         args["repo"] = _repo(args["repo"])
@@ -672,6 +713,24 @@ def reply(msg):
     """Answer one Telegram message (text or voice) with tools. Returns True if handled."""
     text = (msg.get("text") or msg.get("caption") or "").strip()
     _current_text[0] = text
+    _turn.clear()
+    last_bot = next((h["text"] for h in reversed(history) if h["role"] == "model"), "")
+    wants_send = text and re.search(r"(video|vedio|vidio|ویڈیو|वीडियो|विडियो).*(bhej|bej|send|بھیج|भेज)|"
+                                    r"(bhej|bej|send|بھیج|भेज).*(video|ویڈیو|वीडियो)", text, re.I)
+    ok_to_send = (text and re.fullmatch(r"\W*(ok|okay|haan|han|ji|theek hai|thik hai|ठीक है|ओके|ٹھیک ہے)?\W*"
+                                        r"(bhejo|bejo|bhej do|bej do|send|bhejen|भेजो|بھیجو)?\W*", text.lower())
+                  and re.search(r"bhej|send|بھیج|भेज", last_bot, re.I) and re.search(r"video|ویڈیو|वीडियो", last_bot, re.I))
+    if wants_send or ok_to_send:
+        m = re.search(r"(?:ep|episode|qist|قسط|एपिसोड)\s*0?(\d{1,2})", text, re.I)
+        try:
+            rep = t_send_video(m.group(1) if m else "")["answer_text"]
+        except Exception as e:  # noqa: BLE001
+            rep = f"⚠️ Video bhejna shuru nahi ho saka ({B.err(e)})."
+        B.say(rep)
+        stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        history.append({"role": "user", "text": text, "at": stamp})
+        history.append({"role": "model", "text": rep, "at": stamp})
+        return True
     if text and PIC_Q.search(text) and len(text) < 300:
         rep = picture_report()
         B.say(rep)
@@ -734,6 +793,16 @@ def reply(msg):
         B.say("⚠️ Abhi saare free AI (Groq + Google) ki limit poori ho gayi. 1-2 minute baad dobara likhein. "
               "Approval ('theek hai') aur tasveerein phir bhi kaam karti hain.")
         return True
+    promise = re.search(r"bhej raha|bhej deta|bhej dunga|kar raha hoon|try kar raha|kar dunga|update dunga|"
+                        r"shuru kar (raha|diya|di)|chala (raha|diya)|bana raha|upload kar (raha|diya)|"
+                        r"بھیج رہا|کر رہا ہوں|کر دوں گا|شروع کر", final, re.I)
+    did = [t for t in _turn if t[0] in ACTION_TOOLS and t[1]]
+    if promise and not did:
+        fails = [t for t in _turn if not t[1]]
+        print("empty promise replaced")
+        final = ("⚠️ Sach batata hoon: ye kaam abhi hua NAHI." +
+                 (f" Wajah: {fails[-1][0]} - {fails[-1][2][:120]}." if fails else "") +
+                 " Saaf likh kar dobara kahein, ya thori der baad.")
     if PIC_A.search(final) and re.search(r"\d", final):
         print("picture answer replaced by code report")
         final = picture_report()          # never let the AI state picture counts or beat numbers
@@ -829,6 +898,21 @@ def selftest():
     _last_question[0] = time.time()
     ask("ok")
     check("'ok' after Jarvis proposal -> runs the workflow (dry)", any("facts.yml/dispatches" in p for p in posts))
+    ask("Ep5 ki video mujhe Telegram par bhejo")
+    check("'video bhejo' -> ep_send dispatched (dry)", any("ep_send.yml/dispatches" in p for p in posts)
+          or said[-1].startswith("ℹ️"))
+    history.clear()
+    history.append({"role": "model", "text": "Main Ep5 ki video aap ko Telegram par bhej doon?", "at": ""})
+    ask("Ok bejo")
+    check("'Ok bejo' after video offer -> sends it (dry)", any("ep_send.yml/dispatches" in p for p in posts)
+          or said[-1].startswith("ℹ️"))
+    history.clear()
+    g = globals()
+    real_groq = g["_groq_reply"]
+    g["_groq_reply"] = lambda *a, **k: "Theek hai Masab, main abhi ye kaam kar raha hoon aur bhej dunga."
+    out = ask("Hairat facts ka naya episode script likh kar bana do")
+    check("empty promise (no action done) is replaced by honest message", out.startswith("⚠️ Sach"))
+    g["_groq_reply"] = real_groq
     ask("Ep4 YouTube par kab jayegi? Abhi upload ke baare mein kya khayal hai?")
     check("upload workflow is NOT started without clear yes", not any("yt_long" in p for p in posts))
     history.clear()
