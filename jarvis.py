@@ -1042,6 +1042,16 @@ def selftest():
     posts.clear()
     B.approve("theek hai", "99")
     check("approval of a non-waiting episode is refused", not posts)
+    # realistic use: many questions in a row, like Masab chatting
+    qs = ["salam Jarvis", "aaj kaunsi video upload hogi?", "Ep3 ka status kya hai", "Hairat facts ki aakhri video kab bani?",
+          "kal ka plan batao", "Ep6 ki tasveerein poori hain?", "make.yml ka aakhri run theek tha?", "shukriya",
+          "Seerah ki agli qist kaunsi hai?", "ok"]
+    good = 0
+    for q in qs:
+        out = ask(q)
+        good += bool(out) and not out.startswith("⚠️")
+        time.sleep(8)
+    check(f"10 questions in a row answered ({good}/10)", good >= 9)
     globals()["_run_tool"] = real_run
     print(f"SELFTEST {sum(results)}/{len(results)} PASS")
 
