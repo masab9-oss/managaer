@@ -11,6 +11,7 @@ on:
 
 permissions:
   contents: read
+  actions: write   # lets each listener queue the next one (GitHub's own timer is often 1-2 h late)
 
 concurrency:
   group: manager-bot${{ inputs.selftest == 'yes' && '-test' || '' }}
@@ -21,6 +22,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 65
     steps:
+      - name: Queue the next listener (so the bot never sleeps)
+        if: inputs.selftest != 'yes'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run bot.yml --repo "${{ github.repository }}" --ref main || echo "could not queue next listener"
       - uses: actions/checkout@v4
       - name: Voice tool
         run: |
