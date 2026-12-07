@@ -429,7 +429,7 @@ def _system(short=False):
     mem = _read_local(MEM_PATH)
     try:
         with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "MEMORY.md"), encoding="utf-8") as f:
-            project = f.read()[-(2500 if short else 16000):]
+            project = "" if short else f.read()[-16000:]
     except OSError:
         project = ""
     now = datetime.now(B.PKT).strftime("%A %d %b %Y, %I:%M %p")
@@ -618,8 +618,8 @@ def _groq_reply(system, text, voice, told):
         text = f"(voice note, Masab ne kaha:) {heard}\n(Pehli line 'Aap ne kaha: ...' likho. Jawab Urdu script mein.)\n{text}"
     tools = [{"type": "function", "function": {"name": d["name"], "description": d["description"],
               "parameters": d.get("parameters", {"type": "object", "properties": {}})}} for d in _decls()]
-    msgs = [{"role": "system", "content": _system(short=True)[:6000]}]   # Groq free tier: 8000 tokens/minute
-    msgs += [{"role": "assistant" if h["role"] == "model" else "user", "content": h["text"]} for h in history[-8:]]
+    msgs = [{"role": "system", "content": _system(short=True)[:4500]}]   # Groq free tier: 8000 tokens/MINUTE
+    msgs += [{"role": "assistant" if h["role"] == "model" else "user", "content": h["text"][:400]} for h in history[-6:]]
     msgs.append({"role": "user", "content": text})
     for _ in range(6):
         r = None
@@ -643,7 +643,9 @@ def _groq_reply(system, text, voice, told):
                     except Exception:  # noqa: BLE001
                         pass
                 print(f"groq {model} {B.err(e)} {detail}")
-                _slow[model] = time.time() + (90 if getattr(e, "code", 0) == 429 else 300)
+                wait = re.search(r"try again in (?:(\d+)m)?([\d.]+)s", detail or "")
+                secs = (int(wait.group(1) or 0) * 60 + float(wait.group(2))) if wait else 60
+                _slow[model] = time.time() + (secs + 1 if getattr(e, "code", 0) == 429 else 300)
         if not r and _wait_for_free(GROQ_MODELS):
             continue                      # a model came free again: try this step once more
         if not r:
@@ -661,7 +663,7 @@ def _groq_reply(system, text, voice, told):
             except ValueError:
                 args = {}
             res = _run_tool(c["function"]["name"], args)
-            msgs.append({"role": "tool", "tool_call_id": c["id"], "content": json.dumps(res, ensure_ascii=False)[:2500]})
+            msgs.append({"role": "tool", "tool_call_id": c["id"], "content": json.dumps(res, ensure_ascii=False)[:1500]})
         tg_action()
     return None
 
