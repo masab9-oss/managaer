@@ -335,6 +335,31 @@ def t_send_video(ep=""):
     return {"ok": bool(sent), "answer_text": txt}
 
 
+def t_build_episode(ep):
+    """Make a Seerah episode video (only if all its pictures are placed). The build stops itself unless sync is OK,
+    saves the draft and sends it to Masab on Telegram."""
+    n = str(ep).strip().zfill(2)[-2:]
+    names = {a["name"] for a in B.gh(f"{PRIVATE}/releases/tags/seerah").get("assets", [])}
+    if f"ep{n}.mp4" in names:
+        return {"ok": False, "answer_text": f"ℹ️ Ep{int(n)} pehle hi ban kar approve ho chuki hai. Dobara nahi banai (aap ki ijazat ke baghair kabhi nahi)."}
+    if f"ep{n}_draft.mp4" in names:
+        return {"ok": False, "answer_text": f"ℹ️ Ep{int(n)} ki video pehle hi bani hui hai aur aap ki approval ka intezar hai. "
+                                            "Dekhni ho to likhein: 'Ep" + str(int(n)) + " ki video bhejo'."}
+    r = t_seerah_missing(n)
+    if "error" in r:
+        return {"ok": False, "answer_text": f"ℹ️ Ep{int(n)} ki file abhi tayyar nahi."}
+    if r["missing_pictures"]:
+        return {"ok": False, "answer_text": f"ℹ️ Ep{int(n)} abhi nahi ban sakti, ye beats ki tasveerein baqi hain: "
+                + ", ".join(str(x["beat"]) for x in r["missing_pictures"])}
+    for st in ("queued", "in_progress"):
+        if B.gh(f"{PRIVATE}/actions/workflows/ep_build.yml/runs?status={st}&per_page=1").get("total_count"):
+            return {"ok": False, "answer_text": "⏳ Ek qist pehle hi ban rahi hai. Wo khatam ho jaye phir ye shuru karunga; thori der baad dobara kahein."}
+    B.gh(f"{PRIVATE}/actions/workflows/ep_build.yml/dispatches",
+         {"ref": "main", "inputs": {"episode": f"long/ep{n}.json", "voice_only": "0"}}, "POST")
+    return {"ok": True, "answer_text": f"🎬 Ep{int(n)} ki video banna shuru ho gayi (takreeban 25-30 minute). Sync check pass hua to "
+                                       "yahin Telegram par aayegi; us par reply kar ke 'theek hai' likh dena."}
+
+
 def t_web_search(query):
     body = {"contents": [{"parts": [{"text": query}]}], "tools": [{"google_search": {}}]}
     ans = _gemini_once(body)
@@ -373,11 +398,13 @@ TOOLS = {
                        {"ep": "string"}),
     "pictures": (lambda: {"answer_text": picture_report(), "note": "Ye text BILKUL waisa hi Masab ko bhejo, apni taraf se koi ginti mat badlo ya jodo."},
                  "Tasveeron ka haal (har qist ki lagi/baqi tasveerein). Is ka answer_text hi jawab hai.", {}),
+    "build_episode": (t_build_episode, "Seerah qist ki video banana (ep = number). ep_build.yml khud mat chalao, hamesha ye tool.",
+                      {"ep": "string"}),
     "send_video": (t_send_video, "Qist ki video Masab ko Telegram par bhejna (dekhne/approve karne ke liye). ep khaali = "
                    "saari intezar wali qistein. ep_send.yml khud mat chalao, hamesha ye tool.", {"ep": "string"}),
     "web_search": (t_web_search, "Internet par taaza maloomat dhoondna (Google).", {"query": "string"}),
 }
-REQUIRED = {"approve_episode": ["ep"], "seerah_missing": ["ep"], "list_runs": ["repo"], "list_workflows": ["repo"], "run_workflow": ["repo", "workflow"],
+REQUIRED = {"approve_episode": ["ep"], "build_episode": ["ep"], "seerah_missing": ["ep"], "list_runs": ["repo"], "list_workflows": ["repo"], "run_workflow": ["repo", "workflow"],
             "run_log": ["repo", "run_id"], "list_files": ["repo"], "read_file": ["repo", "path"],
             "write_file": ["repo", "path", "content"], "remember": ["note"], "web_search": ["query"]}
 
@@ -602,7 +629,7 @@ def last_was_question(within=900):
     return time.time() - _last_question[0] < within
 
 
-ACTION_TOOLS = {"run_workflow", "send_video", "approve_episode", "write_file", "remember"}
+ACTION_TOOLS = {"run_workflow", "send_video", "build_episode", "approve_episode", "write_file", "remember"}
 _turn = []   # (tool, ok, error) for the current message
 
 
@@ -662,8 +689,9 @@ def _groq_reply(system, text, voice, told):
     msgs = [{"role": "system", "content": _system(short=True)[:4500]}]   # Groq free tier: 8000 tokens/MINUTE
     msgs += [{"role": "assistant" if h["role"] == "model" else "user", "content": h["text"][:400]} for h in history[-6:]]
     msgs.append({"role": "user", "content": text})
-    for _ in range(6):
+    for step in range(7):
         r = None
+        last = step == 6          # last step: no more tools, the AI must answer with what it found
         for model in GROQ_MODELS:
             if time.time() < _slow.get(model, 0):
                 continue
@@ -671,7 +699,7 @@ def _groq_reply(system, text, voice, told):
             try:
                 r = B.call("https://api.groq.com/openai/v1/chat/completions",
                            json.dumps({"model": model, "messages": msgs, "tools": tools, "temperature": 0.4,
-                                       "max_tokens": 3000}).encode(),
+                                       "tool_choice": "none" if last else "auto", "max_tokens": 3000}).encode(),
                            {"Content-Type": "application/json", "Authorization": f"Bearer {GROQ}",
                             "User-Agent": "manager-bot"}, timeout=60)["choices"][0]["message"]
                 print(f"groq {model} ok {time.time() - t0:.1f}s")
@@ -691,7 +719,7 @@ def _groq_reply(system, text, voice, told):
             continue                      # a model came free again: try this step once more
         if not r:
             return None
-        calls = r.get("tool_calls") or []
+        calls = [] if last else (r.get("tool_calls") or [])
         if not calls:
             return (r.get("content") or "").strip() or None
         msgs.append({"role": "assistant", "content": r.get("content") or "", "tool_calls": calls})
@@ -709,7 +737,7 @@ def _groq_reply(system, text, voice, told):
     return None
 
 
-def reply(msg):
+def reply(msg, last_try=True):
     """Answer one Telegram message (text or voice) with tools. Returns True if handled."""
     text = (msg.get("text") or msg.get("caption") or "").strip()
     _current_text[0] = text
@@ -720,6 +748,18 @@ def reply(msg):
     ok_to_send = (text and re.fullmatch(r"\W*(ok|okay|haan|han|ji|theek hai|thik hai|ठीक है|ओके|ٹھیک ہے)?\W*"
                                         r"(bhejo|bejo|bhej do|bej do|send|bhejen|भेजो|بھیجو)?\W*", text.lower())
                   and re.search(r"bhej|send|بھیج|भेज", last_bot, re.I) and re.search(r"video|ویڈیو|वीडियो", last_bot, re.I))
+    mb = text and re.search(r"(?:ep|episode|qist|قسط|एपिसोड)\s*0?(\d{1,2}).*(bana|banao|build|ready kar|تیار|بنا|बना)|"
+                            r"(bana|banao|build|بنا|बना)\w*.*(?:ep|episode|qist|قسط|एपिसोड)\s*0?(\d{1,2})", text, re.I)
+    if mb and not re.search(r"\?|kab|kya|کیا|क्या", text):
+        try:
+            rep = t_build_episode(mb.group(1) or mb.group(4))["answer_text"]
+        except Exception as e:  # noqa: BLE001
+            rep = f"⚠️ Video banana shuru nahi ho saka ({B.err(e)})."
+        B.say(rep)
+        stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        history.append({"role": "user", "text": text, "at": stamp})
+        history.append({"role": "model", "text": rep, "at": stamp})
+        return True
     if wants_send or ok_to_send:
         m = re.search(r"(?:ep|episode|qist|قسط|एपिसोड)\s*0?(\d{1,2})", text, re.I)
         try:
@@ -790,8 +830,13 @@ def reply(msg):
         contents.append({"role": "user", "parts": responses})
         tg_action()
     if not final:
-        B.say("⚠️ Abhi saare free AI (Groq + Google) ki limit poori ho gayi. 1-2 minute baad dobara likhein. "
-              "Approval ('theek hai') aur tasveerein phir bhi kaam karti hain.")
+        if not last_try:
+            if not msg.get("_told_wait"):
+                B.say("⏳ AI abhi masroof hai (har minute ki had). Aap ka sawal yaad hai, main 1 minute mein khud "
+                      "dobara koshish karunga. Dobara likhne ki zaroorat nahi.")
+            return False
+        B.say("⚠️ Kai dafa koshish ki, AI abhi jawab nahi de raha. Ye kaam bina AI ke ho sakte hain: "
+              "'status batao', 'tasveerein', 'EpN ki video bhejo', 'EpN bana do', video par reply 'theek hai'.")
         return True
     promise = re.search(r"bhej raha|bhej deta|bhej dunga|kar raha hoon|try kar raha|kar dunga|update dunga|"
                         r"shuru kar (raha|diya|di)|chala (raha|diya)|bana raha|upload kar (raha|diya)|"
@@ -913,6 +958,16 @@ def selftest():
     out = ask("Hairat facts ka naya episode script likh kar bana do")
     check("empty promise (no action done) is replaced by honest message", out.startswith("⚠️ Sach"))
     g["_groq_reply"] = real_groq
+    out = ask("Ep6 bana do")
+    check("'Ep6 bana do' -> build by code (dry) or clear reason", any("ep_build.yml/dispatches" in p for p in posts)
+          or out.startswith(("ℹ️", "⏳")))
+    real_g, real_gem = g["_groq_reply"], g["_gemini"]
+    g["_groq_reply"] = lambda *a, **k: None
+    g["_gemini"] = lambda *a, **k: None
+    said.clear()
+    first = reply({"text": "aaj ka plan kya hai?"}, last_try=False)
+    check("AI busy -> no dead end: 'will retry' message + retried later", first is False and said and said[-1].startswith("⏳"))
+    g["_groq_reply"], g["_gemini"] = real_g, real_gem
     ask("Ep4 YouTube par kab jayegi? Abhi upload ke baare mein kya khayal hai?")
     check("upload workflow is NOT started without clear yes", not any("yt_long" in p for p in posts))
     history.clear()

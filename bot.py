@@ -340,7 +340,9 @@ def process(updates):
                 approve(text, named.group(1) if named else None)
             elif jarvis.enabled():
                 if text or msg.get("voice") or msg.get("audio"):
-                    jarvis.reply(msg)
+                    if not jarvis.reply(msg, last_try=False):
+                        msg["_told_wait"] = True
+                        RETRY.append([time.time() + 60, 1, msg])
             elif text:
                 handle(text)
         except urllib.error.HTTPError as e:
@@ -356,6 +358,21 @@ def process(updates):
 # concurrency group and CANCELS the others, so sending an album as several quick dispatches lost
 # pictures (6 Dec). Now: wait until no new picture for 20 s and no clips run is waiting, then send all.
 MEDIA_Q, MEDIA_T = [], [0.0]
+RETRY = []   # [when, tries, msg]: questions the AI couldn't answer yet (per-minute limits) - answered later, never dropped
+
+
+def run_retries():
+    import jarvis
+    for item in list(RETRY):
+        when, tries, msg = item
+        if time.time() < when:
+            continue
+        RETRY.remove(item)
+        try:
+            if not jarvis.reply(msg, last_try=tries >= 3):
+                RETRY.append([time.time() + 60 * (tries + 1), tries + 1, msg])
+        except Exception as e:  # noqa: BLE001
+            print("retry failed:", type(e).__name__)
 
 
 def flush_media(force=False):
@@ -404,7 +421,7 @@ def main():
                 print("health check crashed:", type(e).__name__)
     offset, handled = None, 0
     while True:
-        wait = max(0, min(10 if MEDIA_Q else 50, int(end - time.time()))) if minutes else 0
+        wait = max(0, min(10 if (MEDIA_Q or RETRY) else 50, int(end - time.time()))) if minutes else 0
         params = {"timeout": wait, "allowed_updates": '["message"]'}
         if offset:
             params["offset"] = offset
@@ -425,7 +442,12 @@ def main():
             if jarvis.enabled():
                 jarvis.save_history()
         flush_media(force=time.time() >= end)
+        run_retries()
         if time.time() >= end:
+            stop = time.time() + 240
+            while RETRY and time.time() < stop:   # don't leave unanswered questions behind
+                time.sleep(10)
+                run_retries()
             if MEDIA_Q:          # never leave pictures behind when this listener stops
                 for _ in range(45):
                     flush_media(force=True)
