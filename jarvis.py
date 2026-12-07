@@ -186,7 +186,14 @@ def t_run_log(repo, run_id):
 
 
 def t_list_files(repo, path=""):
-    items = B.gh(f"{repo}/contents/{path}")
+    try:
+        items = B.gh(f"{repo}/contents/{path}")
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            raise
+        top = [i["name"] for i in B.gh(f"{repo}/contents/") if i["type"] == "dir"]
+        return {"error": f"'{path}' naam ka folder nahi hai", "folders_that_exist": top,
+                "hint": "Seerah ke liye seedha pictures / status / build_episode / send_video tools use karo."}
     if isinstance(items, dict):
         items = [items]
     return [{"name": i["name"], "type": i["type"], "size": i.get("size")} for i in items[:200]]
