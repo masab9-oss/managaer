@@ -313,6 +313,59 @@ def picture_report():
     return "\n".join(lines)
 
 
+STATUS_Q = re.compile(r"status|stat[ae]s|report|haal|hal\b|kya chal|update do|स्टेटस|रिपोर्ट|हाल|اسٹیٹس|حال|رپورٹ", re.I)
+WF_NAMES = {"make.yml": "Islami Short", "facts.yml": "Hairat Facts", "yt_pending.yml": "Shorts upload",
+            "yt_long.yml": "Seerah YouTube upload", "ep_build.yml": "Seerah video banana", "ep_send.yml": "Video Telegram par",
+            "clips.yml": "Tasveerein save", "ep_approve.yml": "Approval"}
+
+
+def status_report():
+    """The ONE answer for 'status batao': built by code from GitHub, never by the AI."""
+    L = ["📊 Status (seedha GitHub se, abhi):"]
+    try:
+        yt = json.loads(_get(PRIVATE, "long/youtube.json")[0] or "{}").get("episodes", {})
+        plan = {k: v for k, v in json.loads(_get(PRIVATE, "long/yt_plan.json")[0] or "{}").items() if not k.startswith("_")}
+        rel = {a["name"] for a in B.gh(f"{PRIVATE}/releases/tags/seerah").get("assets", [])}
+        now = datetime.now(timezone.utc)
+        today = now.strftime("%Y-%m-%d")
+        passed = lambda k: k < today or (k == today and now.hour * 60 + now.minute >= 15 * 60 + 40)
+        L.append("\n🎬 Seerah YouTube par: " + (", ".join("Ep" + str(int(e)) for e in sorted(yt)) or "abhi koi nahi"))
+        nxt = [f"Ep{int(v)} {datetime.strptime(k, '%Y-%m-%d').strftime('%d %b')} 8:30 PM" for k, v in sorted(plan.items()) if not passed(k)]
+        if nxt:
+            L.append("📅 Upload ka plan: " + ", ".join(nxt))
+        drafts = sorted(re.findall(r"ep(\d\d)_draft\.mp4", " ".join(rel)))
+        if drafts:
+            L.append("⏳ Aap ki approval ka intezar: " + ", ".join("Ep" + str(int(d)) for d in drafts)
+                     + " (video par reply 'theek hai' ya 'EpN theek hai')")
+        ready = sorted(n for n in re.findall(r"ep(\d\d)\.mp4", " ".join(rel)) if n not in yt and n not in plan.values())
+        if ready:
+            day = max([datetime.strptime(k, "%Y-%m-%d") for k in plan] + [now.replace(tzinfo=None)])
+            items = []
+            for n in ready:
+                day = day + timedelta(days=1)
+                items.append(f"Ep{int(n)} {day.strftime('%d %b')} 8:30 PM")
+            L.append("✅ Approve ho chuki, phir upload hongi: " + ", ".join(items))
+    except Exception as e:  # noqa: BLE001
+        L.append(f"(Seerah ka haal nahi mil saka: {B.err(e)})")
+    try:
+        runs = B.gh(f"{PRIVATE}/actions/runs?per_page=40").get("workflow_runs", [])
+        seen, rows = set(), []
+        for r in runs:
+            wf = r.get("path", "").split("/")[-1]
+            if wf in WF_NAMES and wf not in seen:
+                seen.add(wf)
+                icon = {"success": "✅", "failure": "❌", "cancelled": "⚪"}.get(r.get("conclusion"), "⏳ chal raha")
+                rows.append(f"• {WF_NAMES[wf]}: {icon} {B.pk_time(r.get('created_at'))}")
+        if rows:
+            L.append("\n⚙️ Aakhri kaam:\n" + "\n".join(rows))
+    except Exception as e:  # noqa: BLE001
+        L.append(f"(GitHub runs nahi mil sake: {B.err(e)})")
+    pics = [l for l in picture_report().splitlines()[1:] if "baqi beats" in l]
+    if pics:
+        L.append("\n🖼 Tasveerein baqi:\n" + "\n".join(pics))
+    return "\n".join(L)
+
+
 def t_pictures():
     """How many pictures arrived recently and how many are still waiting to be placed."""
     return _unplaced_pictures()
@@ -383,7 +436,7 @@ def t_web_search(query):
 
 
 TOOLS = {
-    "status": (t_status, "Seerah/Islami Waqiat ka poora haal: aakhri runs, youtube.json, upload plan, approvals.", {}),
+    "status": (lambda: {"answer_text": status_report(), "note": "Ye text BILKUL waisa hi bhejo."}, "Seerah/Islami Waqiat ka poora haal: aakhri runs, youtube.json, upload plan, approvals.", {}),
     "list_runs": (t_list_runs, "Kisi repo ke aakhri GitHub Actions runs (optional: ek workflow file).",
                   {"repo": "string", "workflow": "string"}),
     "list_workflows": (t_list_workflows, "Repo ki saari workflow files.", {"repo": "string"}),
@@ -794,8 +847,8 @@ def reply(msg, last_try=True):
         history.append({"role": "user", "text": text, "at": stamp})
         history.append({"role": "model", "text": rep, "at": stamp})
         return True
-    if text and PIC_Q.search(text) and len(text) < 300:
-        rep = picture_report()
+    if text and len(text) < 300 and (STATUS_Q.search(text) or PIC_Q.search(text)):
+        rep = picture_report() if (PIC_Q.search(text) and not STATUS_Q.search(text)) else status_report()
         B.say(rep)
         stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
         history.append({"role": "user", "text": text, "at": stamp})
@@ -871,7 +924,7 @@ def reply(msg, last_try=True):
         final = ("⚠️ Sach batata hoon: ye kaam abhi hua NAHI." +
                  (f" Wajah: {fails[-1][0]} - {fails[-1][2][:120]}." if fails else "") +
                  " Saaf likh kar dobara kahein, ya thori der baad.")
-    if PIC_A.search(final) and re.search(r"\d", final):
+    if not text and PIC_A.search(final) and re.search(r"(baqi|missing|باقی).{0,40}\d", final, re.I):
         print("picture answer replaced by code report")
         final = picture_report()          # never let the AI state picture counts or beat numbers
     B.say(final)
@@ -953,8 +1006,11 @@ def selftest():
         return said[-1] if said else ""
 
     check("core tools (health)", not health(alert=False))
-    out = ask("status batao")
-    check("text question -> answer with status tool", out and not out.startswith("⚠️") and "status" in tools)
+    for q in ("status batao", "स्टेटस बताओ", "kya haal hai sab ka"):
+        out = ask(q)
+        check(f"'{q}' -> full status (uploads, plan, work), not just pictures", out.startswith("📊") and "YouTube" in out)
+    out = ask("aaj YouTube par kaunsi qist gayi?")
+    check("other question -> AI answers", bool(out) and not out.startswith("⚠️"))
     out = ask("Ep6 ki kitni tasveerein baqi hain?")
     check("pictures question -> exact report from GitHub (no AI counting)", out.startswith("🖼") and "Ep6" in out)
     for q in ("Ep5 ka kya haal hai, kitne beats baqi hain?", "एपिसोड 5 मुकम्मल है?", "Ep5 mein kya missing hai"):
