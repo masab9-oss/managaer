@@ -992,17 +992,33 @@ def _groq_reply(system, text, voice, told):
     msgs = [{"role": "system", "content": _system_short()}]   # Groq free tier: 8000 tokens/MINUTE -> keep tiny
     msgs += [{"role": "assistant" if h["role"] == "model" else "user", "content": h["text"][:400]} for h in history[-6:]]
     msgs.append({"role": "user", "content": text})
+    def flat(ms):
+        """Same talk without tool messages (so a no-tools request can't trip Groq's tool validation)."""
+        out = []
+        for m in ms:
+            if m["role"] == "tool":
+                out.append({"role": "user", "content": "(tool ka nateeja) " + m["content"]})
+            elif m.get("tool_calls"):
+                out.append({"role": "assistant", "content": (m.get("content") or "") + " (tools chalaye: " +
+                            ", ".join(c["function"]["name"] for c in m["tool_calls"]) + ")"})
+            else:
+                out.append(m)
+        return out + [{"role": "user", "content": "Ab koi tool nahi. Jo maloom hai us se seedha, sach jawab do."}]
+
+    bad_call = False
     for step in range(7):
         r = None
-        last = step == 6          # last step: no more tools, the AI must answer with what it found
+        last = step == 6 or bad_call   # no more tools: the AI must answer with what it found
         for model in GROQ_MODELS:
             if time.time() < _slow.get(model, 0):
                 continue
             t0 = time.time()
+            body = ({"model": model, "messages": flat(msgs), "temperature": 0.4, "max_tokens": 3000} if last else
+                    {"model": model, "messages": msgs, "tools": tools, "temperature": 0.4, "tool_choice": "auto",
+                     "max_tokens": 3000})
             try:
                 r = B.call("https://api.groq.com/openai/v1/chat/completions",
-                           json.dumps({"model": model, "messages": msgs, "tools": tools, "temperature": 0.4,
-                                       "tool_choice": "none" if last else "auto", "max_tokens": 3000}).encode(),
+                           json.dumps(body).encode(),
                            {"Content-Type": "application/json", "Authorization": f"Bearer {GROQ}",
                             "User-Agent": "manager-bot"}, timeout=60)["choices"][0]["message"]
                 print(f"groq {model} ok {time.time() - t0:.1f}s")
@@ -1017,7 +1033,12 @@ def _groq_reply(system, text, voice, told):
                 print(f"groq {model} {B.err(e)} {detail}")
                 wait = re.search(r"try again in (?:(\d+)m)?([\d.]+)s", detail or "")
                 secs = (int(wait.group(1) or 0) * 60 + float(wait.group(2))) if wait else 60
+                if getattr(e, "code", 0) == 400 and "tool" in detail:
+                    bad_call = True        # the model called a wrong tool: not the model's fault for 5 minutes
+                    break
                 _slow[model] = time.time() + (secs + 1 if getattr(e, "code", 0) == 429 else 300)
+        if not r and bad_call and not last:
+            continue                      # same step again, now without tools
         if not r and _wait_for_free(GROQ_MODELS):
             continue                      # a model came free again: try this step once more
         if not r:
