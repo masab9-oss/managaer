@@ -256,7 +256,11 @@ def _unplaced_pictures(days=2):
     used = set()
     for f in B.gh(f"{PRIVATE}/contents/long"):
         if re.fullmatch(r"ep\d\d_map\.json", f["name"]):
-            txt, _ = _get(PRIVATE, f"long/{f['name']}")
+            try:
+                txt, _ = _get(PRIVATE, f"long/{f['name']}")
+            except Exception as e:  # noqa: BLE001
+                print("map read", f["name"], B.err(e))
+                continue
             for v in json.loads(txt or "{}").values():
                 used.add(v["src"] if isinstance(v, dict) else v)
     since = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y%m%d")
@@ -306,7 +310,11 @@ def picture_report():
         busy = 0
     if busy or getattr(B, "MEDIA_Q", None):
         lines.append("⏳ Aap ki bheji kuch tasveerein abhi save ho rahi hain; save hote hi report aayegi. Dobara bhejne ki zaroorat nahi.")
-    w = _unplaced_pictures().get("count", 0)
+    try:
+        w = _unplaced_pictures().get("count", 0)
+    except Exception as e:  # noqa: BLE001
+        print("unplaced", B.err(e))
+        w = 0
     if w and any("baqi beats" in l for l in lines):
         lines.append(f"📥 Library mein {w} aisi tasveerein bhi hain jo abhi kisi beat par nahi lagin. Agar baqi beat ki tasveer "
                      "in mein hai to Claude ki check laga degi.")
@@ -1117,10 +1125,14 @@ def reply(msg, last_try=True):
         return True
     if text and len(text) < 300 and (STATUS_Q.search(text) or PIC_Q.search(text) or (ep_in(text) and EP_ASK.search(text))):
         n = ep_in(text)
-        if n:
-            rep = episode_report(n)
-        else:
-            rep = picture_report() if (PIC_Q.search(text) and not STATUS_Q.search(text)) else status_report()
+        try:
+            if n:
+                rep = episode_report(n)
+            else:
+                rep = picture_report() if (PIC_Q.search(text) and not STATUS_Q.search(text)) else status_report()
+        except Exception as e:  # noqa: BLE001  never crash on a GitHub hiccup
+            print("report crashed:", type(e).__name__, B.err(e))
+            rep = f"⚠️ GitHub ne abhi jawab nahi diya ({B.err(e)}). 1-2 minute baad dobara poochein."
         B.say(rep)
         if msg.get("_from_voice"):
             _speak(rep)
