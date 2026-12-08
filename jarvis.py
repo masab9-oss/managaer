@@ -504,6 +504,133 @@ def t_web_search(query):
             print("groq search", B.err(e))
     return {"answer": ans or "search se jawab nahi mila"}
 
+# ---------- OpenJarvis-style extras: reminders, self-monitoring, morning briefing ----------
+STATE_PATH = os.path.join(DATA_DIR, "state.json")
+WATCH = {"yt_long.yml": "Seerah YouTube upload", "ep_build.yml": "Seerah video banana", "make.yml": "Islami Short",
+         "facts.yml": "Hairat Facts", "yt_pending.yml": "Shorts upload", "ep_approve.yml": "Approval",
+         "clips.yml": "Tasveerein save", "ep_send.yml": "Video Telegram par"}
+_tick = {"monitor": 0.0}
+
+
+def _state():
+    try:
+        return json.loads(_read_local(STATE_PATH) or "{}")
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _save_state(st):
+    _write_local(STATE_PATH, json.dumps(st, ensure_ascii=False))
+
+
+def t_remind(note, pk_time="", minutes="", date=""):
+    """Reminder at a Pakistan time ('17:00', '5:30 PM') or after N minutes; optional date 'YYYY-MM-DD'."""
+    now = datetime.now(B.PKT)
+    at = None
+    if str(minutes).strip():
+        try:
+            at = now + timedelta(minutes=float(minutes))
+        except ValueError:
+            pass
+    if at is None and pk_time:
+        m = re.search(r"(\d{1,2})(?::(\d\d))?\s*(am|pm|AM|PM)?", str(pk_time))
+        if m:
+            h, mi = int(m.group(1)), int(m.group(2) or 0)
+            if m.group(3) and m.group(3).lower() == "pm" and h < 12:
+                h += 12
+            if m.group(3) and m.group(3).lower() == "am" and h == 12:
+                h = 0
+            day = now
+            if date:
+                try:
+                    day = datetime.strptime(str(date)[:10], "%Y-%m-%d").replace(tzinfo=B.PKT)
+                except ValueError:
+                    pass
+            at = day.replace(hour=h % 24, minute=mi, second=0, microsecond=0)
+            if not date and at <= now:
+                at += timedelta(days=1)
+    if at is None:
+        return {"ok": False, "answer_text": "ℹ️ Waqt samajh nahi aaya. Aise likhein: 'mujhe 5 baje yaad dilana ke ...' ya '30 minute baad yaad dilana ...'"}
+    st = _state()
+    st.setdefault("reminders", []).append({"at": at.timestamp(), "note": str(note).strip()[:500]})
+    _save_state(st)
+    return {"ok": True, "answer_text": f"⏰ Theek hai, {at.strftime('%d %b, %I:%M %p')} par yaad dila dunga: {str(note).strip()[:200]}"}
+
+
+def _check_reminders(st):
+    due = [r for r in st.get("reminders", []) if r["at"] <= time.time()]
+    if not due:
+        return False
+    for r in due:
+        late = time.time() - r["at"]
+        B.say("⏰ Yaad dihani: " + r["note"] + (" (thori der se, maazrat)" if late > 600 else ""))
+    st["reminders"] = [r for r in st.get("reminders", []) if r["at"] > time.time()]
+    return True
+
+
+def _monitor(st):
+    """Tell Masab by himself when an important job fails, an upload goes up, or a video is ready."""
+    runs = B.gh(f"{PRIVATE}/actions/runs?per_page=40").get("workflow_runs", [])
+    seen = set(st.get("seen_runs", []))
+    first = not seen
+    msgs = []
+    for r in runs:
+        wf = r.get("path", "").split("/")[-1]
+        if wf not in WATCH or r.get("status") != "completed" or r["id"] in seen:
+            continue
+        seen.add(r["id"])
+        if first:
+            continue                       # first look: just remember, don't flood old news
+        c, when = r.get("conclusion"), B.pk_time(r.get("updated_at"))
+        if c == "failure":
+            msgs.append(f"❌ {WATCH[wf]} fail ho gaya ({when}). Wajah janni ho to likhein: '{WATCH[wf]} kyun fail hua'.")
+        elif c == "success" and wf == "yt_long.yml":
+            msgs.append(f"✅ Seerah ki qist YouTube par chali gayi ({when}).")
+        elif c == "success" and wf == "ep_build.yml":
+            msgs.append(f"🎬 Qist ki video ban gayi ({when}) aur Telegram par bheji ja rahi hai. Dekh kar pasand ho to "
+                        "likhein 'EpN theek hai'.")
+    st["seen_runs"] = sorted(seen)[-300:]
+    for m in msgs[:5]:
+        B.say(m)
+    print("monitor:", len(msgs), "alert(s)")
+    return True
+
+
+def morning_brief():
+    rep = status_report().replace("📊 Status (seedha GitHub se, abhi):", "🌅 Assalam o alaikum Masab bhai! Subah ki report:")
+    try:
+        since = (datetime.now(timezone.utc) - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        runs = B.gh(f"{PRIVATE}/actions/runs?per_page=60&created=>{since}").get("workflow_runs", [])
+        bad = sorted({WATCH[r["path"].split("/")[-1]] for r in runs
+                      if r.get("conclusion") == "failure" and r.get("path", "").split("/")[-1] in WATCH})
+        rep += "\n\n" + ("⚠️ Pichle 24 ghante mein fail: " + ", ".join(bad) if bad else "✅ Pichle 24 ghante mein koi kaam fail nahi hua.")
+    except Exception:  # noqa: BLE001
+        pass
+    return rep
+
+
+def tick():
+    """Called by the listener every loop: reminders (each loop), monitor (every 5 min), morning brief (08:00 PKT)."""
+    st, changed = _state(), False
+    try:
+        changed |= _check_reminders(st)
+        if time.time() - _tick["monitor"] > 300:
+            _tick["monitor"] = time.time()
+            changed |= _monitor(st)
+        now = datetime.now(B.PKT)
+        today = now.strftime("%Y-%m-%d")
+        if now.hour >= 8 and now.hour < 12 and st.get("brief_day") != today:
+            st["brief_day"] = today
+            _save_state(st)
+            rep = morning_brief()
+            B.say(rep)
+            _speak(rep)
+            changed = True
+    except Exception as e:  # noqa: BLE001
+        print("tick:", type(e).__name__, B.err(e))
+    if changed:
+        _save_state(st)
+
 
 TOOLS = {
     "status": (lambda: {"answer_text": status_report(), "note": "Ye text BILKUL waisa hi bhejo."}, "Seerah/Islami Waqiat ka poora haal: aakhri runs, youtube.json, upload plan, approvals.", {}),
@@ -534,10 +661,13 @@ TOOLS = {
     "send_video": (t_send_video, "Qist ki video Masab ko Telegram par bhejna (dekhne/approve karne ke liye). ep khaali = "
                    "saari intezar wali qistein. ep_send.yml khud mat chalao, hamesha ye tool.", {"ep": "string"}),
     "web_search": (t_web_search, "Internet par taaza maloomat dhoondna (Google).", {"query": "string"}),
+    "remind": (t_remind, "Masab ko baad mein yaad dilana. pk_time = Pakistan waqt ('17:00' / '5 PM') YA minutes = itne minute "
+               "baad; date optional 'YYYY-MM-DD'. Is ka answer_text hi jawab hai.",
+               {"note": "string", "pk_time": "string", "minutes": "string", "date": "string"}),
 }
 REQUIRED = {"approve_episode": ["ep"], "build_episode": ["ep"], "seerah_missing": ["ep"], "run_workflow": ["workflow"],
             "run_log": ["run_id"], "read_file": ["path"],
-            "write_file": ["path", "content"], "remember": ["note"], "web_search": ["query"]}
+            "write_file": ["path", "content"], "remember": ["note"], "web_search": ["query"], "remind": ["note"]}
 
 
 def _decls():
@@ -800,7 +930,7 @@ def last_was_question(within=900):
     return time.time() - _last_question[0] < within
 
 
-ACTION_TOOLS = {"run_workflow", "send_video", "build_episode", "approve_episode", "write_file", "remember"}
+ACTION_TOOLS = {"remind", "run_workflow", "send_video", "build_episode", "approve_episode", "write_file", "remember"}
 _turn = []   # (tool, ok, error) for the current message
 
 
@@ -1180,6 +1310,24 @@ def selftest():
     ask("Ep4 YouTube par kab jayegi? Abhi upload ke baare mein kya khayal hai?")
     check("upload workflow is NOT started without clear yes", not any("yt_long" in p for p in posts))
     history.clear()
+    # OpenJarvis-style extras (dry: messages captured, state in temp dir)
+    g = globals()
+    real_state, mem = g["STATE_PATH"], {}
+    g["STATE_PATH"] = os.path.join(tempfile.mkdtemp(), "state.json")
+    r = t_remind("Ep7 ki tasveerein bhejni hain", pk_time="5 PM")
+    check("remind '5 PM' -> saved with Pakistan time", r["ok"] and "05:00 PM" in r["answer_text"])
+    st = _state()
+    st["reminders"][0]["at"] = time.time() - 1
+    st["brief_day"] = datetime.now(B.PKT).strftime("%Y-%m-%d")   # no real voice brief during the test
+    _save_state(st)
+    said.clear()
+    tick()
+    check("due reminder -> sent to Masab", any(x.startswith("⏰ Yaad dihani") for x in said))
+    check("monitor: first look remembers old runs, no flood", bool(_state().get("seen_runs")) and
+          not any(x.startswith("❌") for x in said))
+    brief = morning_brief()
+    check("morning brief = full status + last 24h", brief.startswith("🌅") and "YouTube" in brief and "24 ghante" in brief)
+    g["STATE_PATH"] = real_state
     # voice out
     urdu = _urdu_script("Assalam o alaikum Masab bhai, aaj do videos ban gayi hain aur sab theek chal raha hai.")
     check("reply -> Urdu script for voice", bool(re.search(r"[\u0600-\u06ff]", urdu)))

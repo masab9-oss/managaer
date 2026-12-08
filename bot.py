@@ -443,6 +443,8 @@ def main():
                 jarvis.save_history()
         flush_media(force=time.time() >= end)
         run_retries()
+        if minutes and jarvis.enabled():
+            jarvis.tick()
         if time.time() >= end:
             stop = time.time() + 240
             while RETRY and time.time() < stop:   # don't leave unanswered questions behind
