@@ -425,7 +425,14 @@ def episode_report(n):
         L.append(f"• Tasveerein: {r['pictures_placed']}/{need} lagi hui" +
                  (", ✅ saari mukammal" if not miss else ", baqi beats: " + ", ".join(miss)))
         if not miss and f"ep{n}_draft.mp4" not in rel:
-            L.append(f"• Video abhi nahi bani. Banwani ho to likhein: 'Ep{int(n)} bana do'")
+            try:
+                busy = sum(B.gh(f"{PRIVATE}/actions/workflows/ep_build.yml/runs?status={st}&per_page=1").get("total_count", 0)
+                           for st in ("queued", "in_progress"))
+            except Exception:  # noqa: BLE001
+                busy = 0
+            L.append("• ⏳ Ek qist ki video abhi ban rahi hai (25-30 min). Banne ke baad Telegram par aayegi; pasand ho to "
+                     f"likhein 'Ep{int(n)} theek hai'." if busy else
+                     f"• Video abhi nahi bani. Banwani ho to likhein: 'Ep{int(n)} bana do'")
     return "\n".join(L)
 
 
@@ -801,7 +808,7 @@ def _run_tool(name, args):
     res = _run_tool_inner(name, args)
     err = res.get("error") if isinstance(res, dict) else None
     ok = not err and not (isinstance(res, dict) and res.get("ok") is False)
-    _turn.append((name, ok, err or ""))
+    _turn.append((name, ok, err or (res.get("answer_text", "") if isinstance(res, dict) else "")))
     return res
 
 
@@ -930,7 +937,7 @@ def reply(msg, last_try=True):
     ok_to_send = (text and re.fullmatch(r"\W*(ok|okay|haan|han|ji|theek hai|thik hai|ठीक है|ओके|ٹھیک ہے)?\W*"
                                         r"(bhejo|bejo|bhej do|bej do|send|bhejen|भेजो|بھیجو)?\W*", text.lower())
                   and re.search(r"bhej|send|بھیج|भेज", last_bot, re.I) and re.search(r"video|ویڈیو|वीडियो", last_bot, re.I))
-    mb = text and re.search(r"(?:ep|episode|qist|قسط|एपिसोड)\s*0?(\d{1,2}).*(bana|banao|build|ready kar|تیار|بنا|बना)|"
+    mb = text and re.search(r"(?:ep|episode|qist|قسط|एपिसोड)\s*0?(\d{1,2}).*(bana|banao|build|ready kar|tayy?ar kar|taiyy?ar kar|تیار|بنا|बना|तैयार कर)|"
                             r"(bana|banao|build|بنا|बना)\w*.*(?:ep|episode|qist|قسط|एपिसोड)\s*0?(\d{1,2})", text, re.I)
     if mb and not re.search(r"\?|kab|kya|کیا|क्या", text):
         try:
@@ -1037,9 +1044,13 @@ def reply(msg, last_try=True):
     if promise and not did:
         fails = [t for t in _turn if not t[1]]
         print("empty promise replaced")
-        final = ("⚠️ Sach batata hoon: ye kaam abhi hua NAHI." +
-                 (f" Wajah: {fails[-1][0]} - {fails[-1][2][:120]}." if fails else "") +
-                 " Saaf likh kar dobara kahein, ya thori der baad.")
+        told_why = [t for t in fails if t[2].startswith(("ℹ️", "⏳", "🎬", "📤"))]
+        if told_why:                 # the tool already explained exactly why (e.g. a build is already running)
+            final = told_why[-1][2]
+        else:
+            final = ("⚠️ Sach batata hoon: ye kaam abhi hua NAHI." +
+                     (f" Wajah: {fails[-1][2][:160]}." if fails and fails[-1][2] else "") +
+                     " Saaf likh kar dobara kahein, ya thori der baad.")
     if not text and PIC_A.search(final) and re.search(r"(baqi|missing|باقی).{0,40}\d", final, re.I):
         print("picture answer replaced by code report")
         final = picture_report()          # never let the AI state picture counts or beat numbers
