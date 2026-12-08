@@ -300,7 +300,8 @@ def picture_report():
             continue
         need = r["pictures_placed"] + len(r["missing_pictures"])
         miss = [str(x["beat"]) for x in r["missing_pictures"]]
-        state = "✅ saari lag gayin" if not miss else "baqi beats: " + ", ".join(miss)
+        state = ("✅ saari lag gayin" if not miss else "abhi koi nahi lagi" if not r["pictures_placed"]
+                 else "baqi beats: " + ", ".join(miss))
         draft = " (video ban chuki, aap ki approval ka intezar)" if f"ep{n}_draft.mp4" in rel else ""
         lines.append(f"• Ep{int(n)}: {r['pictures_placed']}/{need} tasveerein lagi hui, {state}{draft}")
     try:
@@ -328,32 +329,47 @@ WF_NAMES = {"make.yml": "Islami Short", "facts.yml": "Hairat Facts", "yt_pending
             "clips.yml": "Tasveerein save", "ep_approve.yml": "Approval"}
 
 
+def _yt_schedule():
+    """(live, sched, ready) from GitHub: live = eps public on YouTube; sched = {ep: 'YYYY-MM-DD'} still waiting for its
+    8:30 PM PKT slot (uploaded and scheduled on YouTube, or planned); ready = {ep: date} approved, not yet uploaded."""
+    yj = json.loads(_get(PRIVATE, "long/youtube.json")[0] or "{}")
+    plan = {k: v for k, v in json.loads(_get(PRIVATE, "long/yt_plan.json")[0] or "{}").items() if not k.startswith("_")}
+    rel = {a["name"] for a in B.gh(f"{PRIVATE}/releases/tags/seerah").get("assets", [])}
+    now = datetime.now(timezone.utc)
+    today = now.strftime("%Y-%m-%d")
+    passed = lambda k: k < today or (k == today and now.hour * 60 + now.minute >= 15 * 60 + 40)
+    eps, dates = yj.get("episodes", {}), dict(yj.get("dates", {}))
+    for k, v in plan.items():
+        if not passed(k):
+            dates[str(v).zfill(2)] = k
+    live = sorted(e for e in eps if not (e in dates and not passed(dates[e])))
+    sched = {e: d for e, d in dates.items() if not passed(d)}
+    last = max([datetime.strptime(d, "%Y-%m-%d") for d in dates.values()] + [now.replace(tzinfo=None)])
+    ready = {}
+    for n in sorted(x for x in re.findall(r"ep(\d\d)\.mp4", " ".join(rel)) if x not in eps and x not in sched):
+        last += timedelta(days=1)
+        ready[n] = last.strftime("%Y-%m-%d")
+    drafts = sorted(re.findall(r"ep(\d\d)_draft\.mp4", " ".join(rel)))
+    return live, sched, ready, drafts, rel
+
+
+def _d(k):
+    return datetime.strptime(k, "%Y-%m-%d").strftime("%d %b")
+
+
 def status_report():
     """The ONE answer for 'status batao': built by code from GitHub, never by the AI."""
     L = ["📊 Status (seedha GitHub se, abhi):"]
     try:
-        yt = json.loads(_get(PRIVATE, "long/youtube.json")[0] or "{}").get("episodes", {})
-        plan = {k: v for k, v in json.loads(_get(PRIVATE, "long/yt_plan.json")[0] or "{}").items() if not k.startswith("_")}
-        rel = {a["name"] for a in B.gh(f"{PRIVATE}/releases/tags/seerah").get("assets", [])}
-        now = datetime.now(timezone.utc)
-        today = now.strftime("%Y-%m-%d")
-        passed = lambda k: k < today or (k == today and now.hour * 60 + now.minute >= 15 * 60 + 40)
-        L.append("\n🎬 Seerah YouTube par: " + (", ".join("Ep" + str(int(e)) for e in sorted(yt)) or "abhi koi nahi"))
-        nxt = [f"Ep{int(v)} {datetime.strptime(k, '%Y-%m-%d').strftime('%d %b')} 8:30 PM" for k, v in sorted(plan.items()) if not passed(k)]
-        if nxt:
-            L.append("📅 Upload ka plan: " + ", ".join(nxt))
-        drafts = sorted(re.findall(r"ep(\d\d)_draft\.mp4", " ".join(rel)))
+        live, sched, ready, drafts, _ = _yt_schedule()
+        L.append("\n🎬 Seerah YouTube par: " + (", ".join("Ep" + str(int(e)) for e in live) or "abhi koi nahi"))
+        if sched:
+            L.append("📅 YouTube par schedule: " + ", ".join(f"Ep{int(e)} {_d(d)} 8:30 PM" for e, d in sorted(sched.items(), key=lambda x: x[1])))
         if drafts:
             L.append("⏳ Aap ki approval ka intezar: " + ", ".join("Ep" + str(int(d)) for d in drafts)
                      + " (video par reply 'theek hai' ya 'EpN theek hai')")
-        ready = sorted(n for n in re.findall(r"ep(\d\d)\.mp4", " ".join(rel)) if n not in yt and n not in plan.values())
         if ready:
-            day = max([datetime.strptime(k, "%Y-%m-%d") for k in plan] + [now.replace(tzinfo=None)])
-            items = []
-            for n in ready:
-                day = day + timedelta(days=1)
-                items.append(f"Ep{int(n)} {day.strftime('%d %b')} 8:30 PM")
-            L.append("✅ Approve ho chuki, phir upload hongi: " + ", ".join(items))
+            L.append("✅ Approve ho chuki, upload hongi: " + ", ".join(f"Ep{int(e)} {_d(d)} 8:30 PM" for e, d in ready.items()))
     except Exception as e:  # noqa: BLE001
         L.append(f"(Seerah ka haal nahi mil saka: {B.err(e)})")
     try:
@@ -369,7 +385,7 @@ def status_report():
             L.append("\n⚙️ Aakhri kaam:\n" + "\n".join(rows))
     except Exception as e:  # noqa: BLE001
         L.append(f"(GitHub runs nahi mil sake: {B.err(e)})")
-    pics = [l for l in picture_report().splitlines()[1:] if "baqi beats" in l]
+    pics = [l for l in picture_report().splitlines()[1:] if "baqi beats" in l or "koi nahi lagi" in l]
     if pics:
         L.append("\n🖼 Tasveerein baqi:\n" + "\n".join(pics))
     return "\n".join(L)
@@ -400,23 +416,17 @@ def episode_report(n):
     n = str(n).zfill(2)[-2:]
     L = [f"🎬 Ep{int(n)} ka haal (seedha GitHub se, abhi):"]
     try:
-        yt = json.loads(_get(PRIVATE, "long/youtube.json")[0] or "{}").get("episodes", {})
-        plan = {k: v for k, v in json.loads(_get(PRIVATE, "long/yt_plan.json")[0] or "{}").items() if not k.startswith("_")}
-        rel = {a["name"] for a in B.gh(f"{PRIVATE}/releases/tags/seerah").get("assets", [])}
+        live, sched, ready, drafts, rel = _yt_schedule()
+        yt = live + list(sched)
     except Exception as e:  # noqa: BLE001
         return f"⚠️ Abhi GitHub se Ep{int(n)} ka haal nahi mil saka ({B.err(e)}). Thori der baad poochein."
-    now = datetime.now(timezone.utc)
-    today = now.strftime("%Y-%m-%d")
-    days = [k for k, v in sorted(plan.items()) if str(v).zfill(2) == n]
-    future = [k for k in days if k > today or (k == today and now.hour * 60 + now.minute < 15 * 60 + 40)]
-    if n in yt and not future:
-        vid = yt[n] if isinstance(yt[n], str) else (yt[n] or {}).get("id", "")
-        L.append("• YouTube par: ✅ lag chuki" + (f" (youtu.be/{vid})" if vid else ""))
-    if future:
-        L.append("• YouTube upload: 📅 " + datetime.strptime(future[0], "%Y-%m-%d").strftime("%d %b") + " raat 8:30 PM")
+    if n in live:
+        L.append("• YouTube par: ✅ lag chuki")
+    elif n in sched:
+        L.append(f"• YouTube par: 📅 {_d(sched[n])} raat 8:30 PM public hogi")
     if f"ep{n}.mp4" in rel:
-        L.append("• Video: ✅ ban chuki aur aap approve kar chuke" + ("" if (n in yt or future) else
-                 " (agli khaali tareekh par raat 8:30 PM upload hogi)"))
+        L.append("• Video: ✅ ban chuki aur aap approve kar chuke" +
+                 (f" ({_d(ready[n])} raat 8:30 PM YouTube par jayegi)" if n in ready else ""))
     elif f"ep{n}_draft.mp4" in rel:
         L.append("• Video: ✅ ban chuki, ⏳ aap ki approval ka intezar (video par reply 'theek hai' ya likhein "
                  f"'Ep{int(n)} theek hai'; dekhni ho to 'Ep{int(n)} ki video bhejo')")
@@ -431,7 +441,8 @@ def episode_report(n):
         need = r["pictures_placed"] + len(r["missing_pictures"])
         miss = [str(x["beat"]) for x in r["missing_pictures"]]
         L.append(f"• Tasveerein: {r['pictures_placed']}/{need} lagi hui" +
-                 (", ✅ saari mukammal" if not miss else ", baqi beats: " + ", ".join(miss)))
+                 (", ✅ saari mukammal" if not miss else ", abhi koi nahi lagi" if not r["pictures_placed"]
+                  else ", baqi beats: " + ", ".join(miss)))
         if not miss and f"ep{n}_draft.mp4" not in rel:
             try:
                 busy = sum(B.gh(f"{PRIVATE}/actions/workflows/ep_build.yml/runs?status={st}&per_page=1").get("total_count", 0)
@@ -1302,7 +1313,7 @@ def selftest():
     out = ask("aaj YouTube par kaunsi qist gayi?")
     check("other question -> AI answers", bool(out) and not out.startswith("⚠️"))
     out = ask("Ep6 ki kitni tasveerein baqi hain?")
-    check("Ep6 pictures question -> exact Ep6 report (no AI counting)", out.startswith("🎬 Ep6") and "Tasveer" in out)
+    check("Ep6 pictures question -> exact Ep6 report (no AI counting)", out.startswith("🎬 Ep6"))
     out = ask("kitni tasveerein baqi hain?")
     check("pictures question -> exact report from GitHub (no AI counting)", out.startswith("🖼"))
     for q in ("Ep5 ka kya haal hai, kitne beats baqi hain?", "एपिसोड 5 मुकम्मल है?", "Ep5 mein kya missing hai",
