@@ -879,49 +879,75 @@ def _next_reset():
     return (r if r > now else r + timedelta(days=1)).timestamp()
 
 
+def _tts_pcm(text, model):
+    """One Charon TTS call -> raw 24 kHz PCM, or raises."""
+    style = "Read this in a warm, natural, friendly Pakistani Urdu voice, like a helpful friend talking:\n\n"
+    body = {"contents": [{"parts": [{"text": style + text}]}],
+            "generationConfig": {"responseModalities": ["AUDIO"], "speechConfig": {
+                "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": "Charon"}}}}}
+    r = B.call(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+               json.dumps(body).encode(), {"Content-Type": "application/json", "x-goog-api-key": KEY}, timeout=90)
+    return base64.b64decode(r["candidates"][0]["content"]["parts"][0]["inlineData"]["data"])
+
+
+def _chunks(urdu, size=220):
+    """Split at sentence ends so each TTS call is short (long texts get cut off half-way by the TTS)."""
+    parts, cur = [], ""
+    for sent in re.split(r"(?<=[۔.!?؟])\s+", urdu.strip()):
+        if cur and len(cur) + len(sent) > size:
+            parts.append(cur)
+            cur = ""
+        cur = (cur + " " + sent).strip()
+    if cur:
+        parts.append(cur)
+    return parts
+
+
 def _gemini_voice(urdu, mp3):
-    """Same warm Charon voice as the Seerah videos (Gemini TTS). False if the free limit is out."""
+    """Same warm Charon voice as the Seerah videos (Gemini TTS), made in short pieces and each piece checked
+    to be complete (heard length vs text length). False if it can't be made completely."""
     if not KEY:
         return False
-    style = "Read this in a warm, natural, friendly Pakistani Urdu voice, like a helpful friend talking:\n\n"
-    # ONE voice: always the first model's Charon (2.5 sounds different). Its per-minute limit -> wait and retry the
-    # same model; only when its DAILY limit is gone use the next one.
-    tries = [m for m in TTS_MODELS for _ in range(3 if m == TTS_MODELS[0] else 1)]
-    for model in tries:
-        if _tts_out.get(model, 0) > time.time():
-            w = _tts_out[model] - time.time()
-            if w > 75:
-                continue
-            time.sleep(w)
-        body = {"contents": [{"parts": [{"text": style + urdu}]}],
-                "generationConfig": {"responseModalities": ["AUDIO"], "speechConfig": {
-                    "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": "Charon"}}}}}
-        try:
-            r = B.call(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                       json.dumps(body).encode(), {"Content-Type": "application/json", "x-goog-api-key": KEY},
-                       timeout=90)
-            pcm = base64.b64decode(r["candidates"][0]["content"]["parts"][0]["inlineData"]["data"])
-        except Exception as e:  # noqa: BLE001
-            err = B.err(e)
+    pcm_all = b""
+    for piece in _chunks(urdu):
+        need = len(piece) / 25.0                 # seconds: Urdu speech ~14-18 chars/s; below half that = cut off
+        got = None
+        tries = [m for m in TTS_MODELS[:1] for _ in range(4)] + list(TTS_MODELS[1:])
+        for model in tries:
+            if _tts_out.get(model, 0) > time.time():
+                w = _tts_out[model] - time.time()
+                if w > 75:
+                    continue
+                time.sleep(w)
             try:
-                err += " " + e.read().decode("utf-8", "ignore")[:4000]
-            except Exception:  # noqa: BLE001
-                pass
-            print("gemini voice", model, err[:12], "day-limit" if re.search(r"per.?day|PerDay|daily", err, re.I) else "")
-            if "429" in err:   # daily free limit used up: don't wait on it again until the reset
-                d = re.search(r'retryDelay"?\s*:\s*"?(\d+)', err)
-                _tts_out[model] = (_next_reset() if re.search(r"per.?day|PerDay|daily", err, re.I)
-                                   else time.time() + min(int(d.group(1)) + 1 if d else 25, 70))
-            continue
-        if len(pcm) < 24000:
-            continue
-        with open(mp3 + ".pcm", "wb") as f:
-            f.write(pcm)
-        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "s16le", "-ar", "24000", "-ac", "1", "-i", mp3 + ".pcm",
-                        "-b:a", "64k", mp3], check=True, timeout=60)
-        print("voice: gemini", model)
-        return True
-    return False
+                pcm = _tts_pcm(piece, model)
+            except Exception as e:  # noqa: BLE001
+                err = B.err(e)
+                try:
+                    err += " " + e.read().decode("utf-8", "ignore")[:4000]
+                except Exception:  # noqa: BLE001
+                    pass
+                print("gemini voice", model, err[:12], "day-limit" if re.search(r"per.?day|PerDay|daily", err, re.I) else "")
+                if "429" in err:
+                    d = re.search(r'retryDelay"?\s*:\s*"?(\d+)', err)
+                    _tts_out[model] = (_next_reset() if re.search(r"per.?day|PerDay|daily", err, re.I)
+                                       else time.time() + min(int(d.group(1)) + 1 if d else 25, 70))
+                continue
+            secs = len(pcm) / 48000.0
+            if secs < need:
+                print(f"voice piece cut off ({secs:.1f}s < {need:.1f}s), again")
+                continue
+            got = pcm
+            break
+        if got is None:
+            return False                         # never send a half voice: caller uses the backup voice
+        pcm_all += got + b"\x00" * 9600         # 0.2 s pause between pieces
+    with open(mp3 + ".pcm", "wb") as f:
+        f.write(pcm_all)
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "s16le", "-ar", "24000", "-ac", "1", "-i", mp3 + ".pcm",
+                    "-b:a", "64k", mp3], check=True, timeout=60)
+    print(f"voice: gemini {len(pcm_all) / 48000:.0f}s for {len(urdu)} chars")
+    return True
 
 
 def _speak(text):
@@ -1378,6 +1404,13 @@ def selftest():
     with tempfile.TemporaryDirectory() as d:
         mp3 = os.path.join(d, "t.mp3")
         check("voice out: Charon (Gemini TTS)", _gemini_voice(urdu, mp3))
+        long_u = _urdu_script(morning_brief())
+        lm = os.path.join(d, "long.mp3")
+        ok = _gemini_voice(long_u, lm)
+        dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", lm],
+                                   capture_output=True, text=True).stdout or 0) if ok else 0
+        print(f"long voice {dur:.0f}s for {len(long_u)} chars")
+        check("long voice (morning report) complete, not cut off", ok and dur >= len(long_u) / 25.0)
         edge = os.path.join(d, "e.mp3")
         r = subprocess.run(["edge-tts", "--voice", "ur-PK-AsadNeural", "--text", urdu, "--write-media", edge],
                            capture_output=True, timeout=90)
