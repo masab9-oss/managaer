@@ -325,7 +325,8 @@ def picture_report():
         print("unplaced", B.err(e))
         w = 0
     if w and any("baqi beats" in l or "koi nahi lagi" in l for l in lines):
-        lines.append(f"📥 Aap ki bheji {w} nayi tasveer(ein) mil kar save ho chuki hain aur beat par lagai ja rahi hain. "
+        lines.append(f"📥 Aap ki bheji {w} nayi tasveer(ein) mil gayi hain aur save ho chuki hain ✅. Inhein Claude dekh kar sahi "
+                     "beat par lagata hai (har 2 ghante mein khud check hota hai), phir yahan ginti barh jayegi. "
                      "Dobara bhejne ki zaroorat nahi.")
     return "\n".join(lines)
 
