@@ -32,7 +32,7 @@ KEY = os.environ.get("JARVIS_GEMINI_KEY", "")
 GROQ = os.environ.get("GROQ_KEY", "")
 PICK_MODELS = ("gemini-flash-latest", "gemini-3.8-flash", "gemini-flash-lite-latest")
 CHECK_MODELS = ("gemini-flash-lite-latest", "gemini-flash-latest")
-GROQ_VISION = ("meta-llama/llama-4-maverick-17b-128e-instruct", "meta-llama/llama-4-scout-17b-16e-instruct")
+GROQ_VISION = ("qwen/qwen3.8-27b",)
 
 
 def call(url, data=None, headers=None, timeout=90):
