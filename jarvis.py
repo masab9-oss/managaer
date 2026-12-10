@@ -316,9 +316,9 @@ def picture_report():
     except Exception as e:  # noqa: BLE001
         print("unplaced", B.err(e))
         w = 0
-    if w and any("baqi beats" in l for l in lines):
-        lines.append(f"📥 Library mein {w} aisi tasveerein bhi hain jo abhi kisi beat par nahi lagin. Agar baqi beat ki tasveer "
-                     "in mein hai to Claude ki check laga degi.")
+    if w and any("baqi beats" in l or "koi nahi lagi" in l for l in lines):
+        lines.append(f"📥 Aap ki bheji {w} tasveerein mil kar save ho chuki hain. Inhein sahi beat par lagana baqi hai "
+                     "(ye kaam Claude dekh kar karta hai). Dobara bhejne ki zaroorat nahi.")
     return "\n".join(lines)
 
 
@@ -950,13 +950,36 @@ def _gemini_voice(urdu, mp3):
     return True
 
 
+UR_NUM = "صفر ایک دو تین چار پانچ چھ سات آٹھ نو دس گیارہ بارہ تیرہ چودہ پندرہ سولہ سترہ اٹھارہ انیس بیس اکیس بائیس تئیس چوبیس پچیس چھبیس ستائیس اٹھائیس انتیس تیس اکتیس بتیس تینتیس چونتیس پینتیس چھتیس سینتیس اڑتیس انتالیس چالیس اکتالیس بیالیس تینتالیس چوالیس پینتالیس چھیالیس سینتالیس اڑتالیس انچاس پچاس اکاون باون ترپن چون پچپن چھپن ستاون اٹھاون انسٹھ ساٹھ اکسٹھ باسٹھ تریسٹھ چونسٹھ پینسٹھ چھیاسٹھ سڑسٹھ اڑسٹھ انہتر ستر اکہتر بہتر تہتر چوہتر پچہتر چھہتر ستتر اٹھہتر اناسی اسی اکیاسی بیاسی تراسی چوراسی پچاسی چھیاسی ستاسی اٹھاسی نواسی نوے اکیانوے بانوے ترانوے چورانوے پچانوے چھیانوے ستانوے اٹھانوے ننانوے سو".split()
+
+
+def _say_numbers(urdu):
+    """Digits -> Urdu words before TTS (the voice misreads '37' etc.)."""
+    def word(m):
+        n = int(m.group(0).translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")))
+        if n <= 100:
+            return UR_NUM[n]
+        if n < 1000 and n % 100 == 0:
+            return UR_NUM[n // 100] + " سو"
+        if n < 1000:
+            return UR_NUM[n // 100] + " سو " + UR_NUM[n % 100]
+        if n < 100000:
+            rest = n % 1000
+            out = UR_NUM[n // 1000] + " ہزار"
+            if rest:
+                out += " " + (UR_NUM[rest] if rest <= 100 else word(type("M", (), {"group": lambda self, i=0: str(rest)})()))
+            return out
+        return m.group(0)
+    return re.sub(r"[0-9۰-۹٠-٩]+", word, urdu)
+
+
 def _speak(text):
     """Voice note reply: text -> Urdu script -> Charon (Gemini TTS); backup Microsoft Urdu voice."""
     try:
         B.tg("sendChatAction", chat_id=B.CHAT, action="record_voice")
     except Exception:  # noqa: BLE001
         pass
-    urdu = re.sub(r"[*_`#>\[\]]", "", _urdu_script(text))[:1500]
+    urdu = _say_numbers(re.sub(r"[*_`#>\[\]]", "", _urdu_script(text))[:1500])
     try:
         with tempfile.TemporaryDirectory() as d:
             mp3 = os.path.join(d, "reply.mp3")
@@ -1401,6 +1424,7 @@ def selftest():
     # voice out
     urdu = _urdu_script("Assalam o alaikum Masab bhai, aaj do videos ban gayi hain aur sab theek chal raha hai.")
     check("reply -> Urdu script for voice", bool(re.search(r"[\u0600-\u06ff]", urdu)))
+    check("numbers spoken as Urdu words (37, 38, 45)", _say_numbers("بیٹ 37، 38 اور ۴۵") == "بیٹ سینتیس، اڑتیس اور پینتالیس")
     with tempfile.TemporaryDirectory() as d:
         mp3 = os.path.join(d, "t.mp3")
         check("voice out: Charon (Gemini TTS)", _gemini_voice(urdu, mp3))
