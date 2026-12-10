@@ -239,7 +239,8 @@ def t_seerah_missing(ep):
     beats = [b for sc in json.loads(txt)["scenes"] for b in sc["beats"]]
     mtxt, _ = _get(PRIVATE, f"long/ep{n}_map.json")
     mp = json.loads(mtxt) if mtxt else {}
-    miss = [{"beat": i, "picture_needed": b["visual"].get("need") or b["visual"].get("prompt", "")[:120]}
+    miss = [{"beat": i, "picture_needed": b["visual"].get("need") or b["visual"].get("prompt", "")[:120],
+             "prompt": b["visual"].get("prompt", "")[:300]}
             for i, b in enumerate(beats, 1) if b["visual"]["type"] == "ai" and str(i) not in mp]
     waiting = _unplaced_pictures()
     return {"episode": n, "beats": len(beats), "pictures_placed": sum(1 for k in mp if int(k) <= len(beats)), "missing_pictures": miss,
@@ -266,7 +267,11 @@ def _unplaced_pictures(days=2):
     since = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y%m%d")
     clips = [f"library/clips/{c['name']}" for c in B.gh(f"{PRIVATE}/contents/library/clips")
              if c["name"][:8].isdigit() and c["name"][:8] >= since and c["name"].lower().endswith((".jpg", ".png"))]
-    new = [c for c in clips if c not in used]
+    try:
+        extras = set(json.loads(_get(PRIVATE, "long/extra_pictures.json")[0] or "{}").get("extras", []))
+    except Exception:  # noqa: BLE001
+        extras = set()
+    new = [c for c in clips if c not in used and c not in extras]
     by_day = {}
     for c in new:
         d = c.split("/")[-1][:8]
@@ -302,6 +307,9 @@ def picture_report():
         miss = [str(x["beat"]) for x in r["missing_pictures"]]
         state = ("✅ saari lag gayin" if not miss else "abhi koi nahi lagi" if not r["pictures_placed"]
                  else "baqi beats: " + ", ".join(miss))
+        if miss and r["pictures_placed"] and len(miss) <= 6:
+            state += "".join(f"\n    ▸ Beat {x['beat']} ki tasveer ({x['picture_needed']}). Prompt: {x.get('prompt', '')}"
+                             for x in r["missing_pictures"])
         draft = " (video ban chuki, aap ki approval ka intezar)" if f"ep{n}_draft.mp4" in rel else ""
         lines.append(f"• Ep{int(n)}: {r['pictures_placed']}/{need} tasveerein lagi hui, {state}{draft}")
     try:
@@ -317,8 +325,8 @@ def picture_report():
         print("unplaced", B.err(e))
         w = 0
     if w and any("baqi beats" in l or "koi nahi lagi" in l for l in lines):
-        lines.append(f"📥 Aap ki bheji {w} tasveerein mil kar save ho chuki hain. Inhein sahi beat par lagana baqi hai "
-                     "(ye kaam Claude dekh kar karta hai). Dobara bhejne ki zaroorat nahi.")
+        lines.append(f"📥 Aap ki bheji {w} nayi tasveer(ein) mil kar save ho chuki hain aur beat par lagai ja rahi hain. "
+                     "Dobara bhejne ki zaroorat nahi.")
     return "\n".join(lines)
 
 
@@ -442,7 +450,9 @@ def episode_report(n):
         miss = [str(x["beat"]) for x in r["missing_pictures"]]
         L.append(f"• Tasveerein: {r['pictures_placed']}/{need} lagi hui" +
                  (", ✅ saari mukammal" if not miss else ", abhi koi nahi lagi" if not r["pictures_placed"]
-                  else ", baqi beats: " + ", ".join(miss)))
+                  else ", baqi beats: " + ", ".join(miss)) +
+                 ("".join(f"\n    ▸ Beat {x['beat']} ki tasveer ({x['picture_needed']}). Prompt: {x.get('prompt', '')}"
+                          for x in r["missing_pictures"]) if miss and r["pictures_placed"] and len(miss) <= 6 else ""))
         if not miss and f"ep{n}_draft.mp4" not in rel:
             try:
                 busy = sum(B.gh(f"{PRIVATE}/actions/workflows/ep_build.yml/runs?status={st}&per_page=1").get("total_count", 0)
