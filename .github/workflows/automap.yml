@@ -1,0 +1,32 @@
+name: Auto-map Seerah pictures (4 checks)
+
+on:
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "episodes to test against Claude's maps (07,08) - writes nothing; empty = really place"
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: automap
+  cancel-in-progress: false
+
+jobs:
+  map:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q pillow
+      - name: Map
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+          JARVIS_GEMINI_KEY: ${{ secrets.JARVIS_GEMINI_KEY }}
+          GROQ_KEY: ${{ secrets.GROQ_KEY }}
+          OWNER: ${{ github.repository_owner }}
+          PYTHONUNBUFFERED: "1"
+        run: |
+          if [ -n "${{ inputs.test }}" ]; then python3 automap.py --test "${{ inputs.test }}"; else python3 automap.py; fi
