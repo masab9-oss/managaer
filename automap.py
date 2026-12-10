@@ -198,6 +198,9 @@ def run(test_eps=()):
                 pick[p] = (a["beat"], int(a["sure"]))
         time.sleep(4)
     print("gate 1 (pick):", len(pick), "of", len(imgs))
+    if truth:
+        ok1 = sum(1 for p, (b, _) in pick.items() if truth.get(b.split(".")[0], {}).get(b.split(".")[1]) == p)
+        print(f"TEST gate 1 alone: {ok1} of {len(pick)} picks right")
     # one picture per beat: keep the surest
     by_beat = {}
     for p, (b, s) in pick.items():
@@ -252,7 +255,20 @@ def run(test_eps=()):
     return passed, unsure, truth
 
 
+def groq_models():
+    if not GROQ:
+        return
+    try:
+        r = call("https://api.groq.com/openai/v1/models", None, {"Authorization": f"Bearer {GROQ}", "User-Agent": "jarvis"}, 30)
+        print("groq models:", " ".join(m["id"] for m in r.get("data", [])))
+    except Exception as e:  # noqa: BLE001
+        print("groq models", getattr(e, "code", type(e).__name__))
+
+
 def main():
+    if "--models" in sys.argv:
+        groq_models()
+        return 0
     test = sys.argv[sys.argv.index("--test") + 1].split(",") if "--test" in sys.argv else []
     passed, unsure, truth = run(tuple(test))
     if test:

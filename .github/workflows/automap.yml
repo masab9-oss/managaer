@@ -29,4 +29,4 @@ jobs:
           OWNER: ${{ github.repository_owner }}
           PYTHONUNBUFFERED: "1"
         run: |
-          if [ -n "${{ inputs.test }}" ]; then python3 automap.py --test "${{ inputs.test }}"; else python3 automap.py; fi
+          if [ "${{ inputs.test }}" = models ]; then python3 automap.py --models; elif [ -n "${{ inputs.test }}" ]; then python3 automap.py --test "${{ inputs.test }}"; else python3 automap.py; fi
