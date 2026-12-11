@@ -1,0 +1,25 @@
+name: Picture matching test (local CLIP)
+
+on:
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "episodes with Claude's maps to test against"
+        default: "07,08,09"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q torch torchvision --index-url https://download.pytorch.org/whl/cpu && pip install -q open_clip_torch scipy pillow
+      - name: Test
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
+          PYTHONUNBUFFERED: "1"
+        run: python3 clipmap.py --test "${{ inputs.test }}"
