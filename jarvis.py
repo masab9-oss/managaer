@@ -914,51 +914,81 @@ def _chunks(urdu, size=220):
     return parts
 
 
+def _heard_ok(mp3, urdu):
+    """Quality gate: Whisper listens to the finished voice note; its words must match the text we meant.
+    Catches garbled / babbling / cut-off / wrong-language audio. True when it can't be checked (no Groq)."""
+    if not GROQ:
+        return True
+    try:
+        heard = _groq_text(base64.b64encode(open(mp3, "rb").read()).decode(), "audio/mp3")
+    except Exception as e:  # noqa: BLE001
+        print("voice check skipped:", type(e).__name__)
+        return True
+    if not heard:
+        return True
+    import difflib
+    keep = lambda t: re.sub(r"[^\u0600-\u06ff]", "", t)
+    a, b = keep(urdu), keep(heard)
+    score = difflib.SequenceMatcher(None, a, b, autojunk=False).ratio() if a and b else 0
+    print(f"voice check: heard {len(b)}/{len(a)} letters, match {score:.2f}")
+    return score >= 0.55 and len(b) >= 0.7 * len(a)
+
+
 def _gemini_voice(urdu, mp3):
-    """Same warm Charon voice as the Seerah videos (Gemini TTS), made in short pieces and each piece checked
-    to be complete (heard length vs text length). False if it can't be made completely."""
+    """Same warm Charon voice as the Seerah videos (Gemini TTS). ONE model for the whole note (two models
+    sound different), made in sentence pieces, each piece checked complete, then the whole note is listened
+    to by Whisper. False if it can't be made perfectly -> caller uses the backup voice."""
     if not KEY:
         return False
-    pcm_all = b""
-    for piece in _chunks(urdu):
-        need = len(piece) / 25.0                 # seconds: Urdu speech ~14-18 chars/s; below half that = cut off
-        got = None
-        tries = [m for m in TTS_MODELS[:1] for _ in range(4)] + list(TTS_MODELS[1:])
-        for model in tries:
-            if _tts_out.get(model, 0) > time.time():
-                w = _tts_out[model] - time.time()
+    pieces = _chunks(urdu, 450)
+    for model in TTS_MODELS:
+        if _tts_out.get(model, 0) - time.time() > 75:
+            continue                                   # this model's daily limit is used up
+        pcm_all, ok = b"", True
+        for piece in pieces:
+            need = len(piece) / 25.0                   # Urdu speech ~14-18 letters/s; less than this = cut off
+            got = None
+            for _ in range(3):
+                w = _tts_out.get(model, 0) - time.time()
                 if w > 75:
-                    continue
-                time.sleep(w)
-            try:
-                pcm = _tts_pcm(piece, model)
-            except Exception as e:  # noqa: BLE001
-                err = B.err(e)
+                    break
+                if w > 0:
+                    time.sleep(w)
                 try:
-                    err += " " + e.read().decode("utf-8", "ignore")[:4000]
-                except Exception:  # noqa: BLE001
-                    pass
-                print("gemini voice", model, err[:12], "day-limit" if re.search(r"per.?day|PerDay|daily", err, re.I) else "")
-                if "429" in err:
-                    d = re.search(r'retryDelay"?\s*:\s*"?(\d+)', err)
-                    _tts_out[model] = (_next_reset() if re.search(r"per.?day|PerDay|daily", err, re.I)
-                                       else time.time() + min(int(d.group(1)) + 1 if d else 25, 70))
-                continue
-            secs = len(pcm) / 48000.0
-            if secs < need:
-                print(f"voice piece cut off ({secs:.1f}s < {need:.1f}s), again")
-                continue
-            got = pcm
-            break
-        if got is None:
-            return False                         # never send a half voice: caller uses the backup voice
-        pcm_all += got + b"\x00" * 9600         # 0.2 s pause between pieces
-    with open(mp3 + ".pcm", "wb") as f:
-        f.write(pcm_all)
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "s16le", "-ar", "24000", "-ac", "1", "-i", mp3 + ".pcm",
-                    "-b:a", "64k", mp3], check=True, timeout=60)
-    print(f"voice: gemini {len(pcm_all) / 48000:.0f}s for {len(urdu)} chars")
-    return True
+                    pcm = _tts_pcm(piece, model)
+                except Exception as e:  # noqa: BLE001
+                    err = B.err(e)
+                    try:
+                        err += " " + e.read().decode("utf-8", "ignore")[:4000]
+                    except Exception:  # noqa: BLE001
+                        pass
+                    day = re.search(r"per.?day|PerDay|daily", err, re.I)
+                    print("gemini voice", model, err[:12], "day-limit" if day else "")
+                    if "429" in err:
+                        d = re.search(r'retryDelay"?\s*:\s*"?(\d+)', err)
+                        _tts_out[model] = _next_reset() if day else time.time() + min(int(d.group(1)) + 1 if d else 25, 70)
+                    continue
+                if len(pcm) / 48000.0 < need:
+                    print(f"voice piece cut off ({len(pcm) / 48000:.1f}s < {need:.1f}s), again")
+                    continue
+                got = pcm
+                break
+            if got is None:
+                ok = False
+                break
+            pcm_all += got + b"\x00" * 9600          # 0.2 s pause between pieces
+        if not ok:
+            continue
+        with open(mp3 + ".pcm", "wb") as f:
+            f.write(pcm_all)
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "s16le", "-ar", "24000", "-ac", "1", "-i", mp3 + ".pcm",
+                        "-b:a", "64k", mp3], check=True, timeout=60)
+        if not _heard_ok(mp3, urdu):
+            print("voice failed the listening check", model)
+            continue
+        print(f"voice: gemini {model} {len(pcm_all) / 48000:.0f}s for {len(urdu)} chars")
+        return True
+    return False
 
 
 UR_NUM = "صفر ایک دو تین چار پانچ چھ سات آٹھ نو دس گیارہ بارہ تیرہ چودہ پندرہ سولہ سترہ اٹھارہ انیس بیس اکیس بائیس تئیس چوبیس پچیس چھبیس ستائیس اٹھائیس انتیس تیس اکتیس بتیس تینتیس چونتیس پینتیس چھتیس سینتیس اڑتیس انتالیس چالیس اکتالیس بیالیس تینتالیس چوالیس پینتالیس چھیالیس سینتالیس اڑتالیس انچاس پچاس اکاون باون ترپن چون پچپن چھپن ستاون اٹھاون انسٹھ ساٹھ اکسٹھ باسٹھ تریسٹھ چونسٹھ پینسٹھ چھیاسٹھ سڑسٹھ اڑسٹھ انہتر ستر اکہتر بہتر تہتر چوہتر پچہتر چھہتر ستتر اٹھہتر اناسی اسی اکیاسی بیاسی تراسی چوراسی پچاسی چھیاسی ستاسی اٹھاسی نواسی نوے اکیانوے بانوے ترانوے چورانوے پچانوے چھیانوے ستانوے اٹھانوے ننانوے سو".split()
@@ -998,7 +1028,10 @@ def _speak(text):
                 # backup = a MALE Urdu voice (closest to Charon), never the female one
                 subprocess.run(["edge-tts", "--voice", "ur-PK-AsadNeural", "--rate=-5%", "--text", urdu,
                                 "--write-media", mp3], check=True, timeout=90, capture_output=True)
-                print("voice: edge")
+                print("voice: edge (Charon not possible now)")
+                if not _heard_ok(mp3, urdu):
+                    print("voice: backup also unclear -> text only")
+                    return
             subprocess.run(["curl", "-s", "-o", "/dev/null", "-F", f"chat_id={B.CHAT}", "-F", f"voice=@{mp3}",
                             f"https://api.telegram.org/bot{B.TG}/sendVoice"], check=True, timeout=90)
     except Exception as e:  # noqa: BLE001
@@ -1446,6 +1479,9 @@ def selftest():
                                    capture_output=True, text=True).stdout or 0) if ok else 0
         print(f"long voice {dur:.0f}s for {len(long_u)} chars")
         check("long voice (morning report) complete, not cut off", ok and dur >= len(long_u) / 25.0)
+        if ok and GROQ:
+            check("listening check passes a good voice", _heard_ok(lm, long_u))
+            check("listening check catches a wrong/garbled voice", not _heard_ok(lm, "یہ بالکل مختلف جملہ ہے جو اس آواز میں کہیں نہیں بولا گیا، اس لیے چیک کو اسے پکڑنا چاہیے۔" * 3))
         edge = os.path.join(d, "e.mp3")
         r = subprocess.run(["edge-tts", "--voice", "ur-PK-AsadNeural", "--text", urdu, "--write-media", edge],
                            capture_output=True, timeout=90)
