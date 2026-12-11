@@ -242,6 +242,24 @@ APPROVE_FILL = {"hai", "he", "ha", "h", "ji", "jee", "bilkul", "sahi", "hy", "ha
                 "है", "जी", "बिल्कुल", "सही", "ہے", "جی", "بالکل", "صحیح"}
 
 
+def next_slot():
+    """Same rule as yt_long.yml: today if before 15:05 UTC, but always the day after the last scheduled episode."""
+    now = datetime.now(timezone.utc)
+    d = now.date() + (timedelta(days=1) if now.hour * 60 + now.minute > 15 * 60 + 5 else timedelta())
+    try:
+        ds = json.loads(gh("Islami-Waqiat/contents/long/youtube.json", raw=True)).get("dates", {}).values()
+        if ds:
+            d = max(d, max(datetime.fromisoformat(x).date() for x in ds) + timedelta(days=1))
+    except Exception:  # noqa: BLE001
+        pass
+    day = f"{d.day} {d.strftime('%b')}"
+    if d == now.date():
+        return f"Aaj ({day})"
+    if d == now.date() + timedelta(days=1):
+        return f"Kal ({day})"
+    return day
+
+
 def approve(text, ep=None):
     """Masab approves a Seerah episode by replying 'theek hai' etc.
     The newest waiting draft (release 'seerah', epNN_draft.mp4) is approved with ep_approve.yml;
@@ -269,8 +287,8 @@ def approve(text, ep=None):
     ep = drafts[0]
     try:
         gh("Islami-Waqiat/actions/workflows/ep_approve.yml/dispatches", {"ref": "main", "inputs": {"ep": ep}}, "POST")
-        say(f"✅ Ep{ep} approve ho gayi. Aaj 8:30 PM (Pakistan) wale waqt par YouTube par upload ho jayegi, "
-            "Urdu video + audio language ke saath.")
+        say(f"✅ Ep{ep} approve ho gayi. {next_slot()} raat 8:30 PM (Pakistan) YouTube par public hogi "
+            "(pehle private upload + schedule), Urdu video + audio language ke saath.")
     except Exception as e:  # noqa: BLE001
         say(f"⚠️ Approval nahi chal saki ({err(e)}). Dobara 'theek hai' bhejein.")
 
