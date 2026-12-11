@@ -16,7 +16,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - run: pip install -q torch torchvision --index-url https://download.pytorch.org/whl/cpu && pip install -q open_clip_torch scipy pillow
+      - run: pip install -q torch torchvision --index-url https://download.pytorch.org/whl/cpu && pip install -q open_clip_torch scipy pillow transformers sentencepiece protobuf
       - name: Test
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}

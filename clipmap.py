@@ -66,7 +66,7 @@ def main():
     beats, pics, truth = load_test(eps)
     imgs = {p: Image.open(io.BytesIO(A.raw(p))).convert("RGB") for p in pics}
     print(f"{len(pics)} pictures ({len(truth)} with a known beat), {len(beats)} beats")
-    total = None
+    total, per = None, []
     for name, pre in MODELS:
         try:
             S = scores(name, pre, pics, imgs, beats)
@@ -75,16 +75,20 @@ def main():
             continue
         S = (S - S.mean()) / S.std()
         total = S if total is None else total + S
-        for label, M in ((name, S), ("ENSEMBLE so far", total)):
-            a = assign(M)
-            right = [i for i, (j, *_rest) in a.items() if truth.get(pics[i]) == beats[j][0]]
-            top1 = sum(1 for i, p in enumerate(pics) if p in truth and beats[int(M[i].argmax())][0] == truth[p])
-            # confident = picture's own top choice AND clear margin both ways
-            conf = [i for i, (j, m1, m2, own) in a.items() if own and m1 > 0.15 * M.std() * 3 and m2 > 0]
-            conf_right = sum(1 for i in conf if truth.get(pics[i]) == beats[a[i][0]][0])
-            print(f"{label}: top1 {top1}/{len(truth)}, one-per-beat {len(right)}/{len(truth)}, "
-                  f"confident {len(conf)} of which right {conf_right}")
-        np.save(f"S_{name}.npy", S)
+        a = assign(S)
+        per.append({i: j for i, (j, *_r) in a.items()})
+        right = sum(1 for i, j in per[-1].items() if truth.get(pics[i]) == beats[j][0])
+        print(f"{name}: one-per-beat {right}/{len(truth)}")
+    A_ = assign(total)
+    ens = {i: j for i, (j, *_r) in A_.items()}
+    right = sum(1 for i, j in ens.items() if truth.get(pics[i]) == beats[j][0])
+    print(f"ENSEMBLE ({len(per)} models): one-per-beat {right}/{len(truth)}")
+    for need_top1 in (False, True):
+        agree = [i for i, j in ens.items() if all(p_.get(i) == j for p_ in per) and (not need_top1 or int(total[i].argmax()) == j)]
+        ok = sum(1 for i in agree if truth.get(pics[i]) == beats[ens[i]][0])
+        bad = [f"{pics[i][-14:-4]}->{beats[ens[i]][0]} (is {truth.get(pics[i], 'extra')})" for i in agree
+               if truth.get(pics[i]) != beats[ens[i]][0]]
+        print(f"ALL MODELS AGREE{' + top1' if need_top1 else ''}: placed {len(agree)}, right {ok}, wrong {bad}")
 
 
 if __name__ == "__main__":
