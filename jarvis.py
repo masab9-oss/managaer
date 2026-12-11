@@ -1014,6 +1014,9 @@ def _say_numbers(urdu):
     return re.sub(r"[0-9۰-۹٠-٩]+", word, urdu)
 
 
+_voice_note_day = [""]
+
+
 def _speak(text):
     """Voice note reply: text -> Urdu script -> Charon (Gemini TTS); backup Microsoft Urdu voice."""
     try:
@@ -1025,13 +1028,15 @@ def _speak(text):
         with tempfile.TemporaryDirectory() as d:
             mp3 = os.path.join(d, "reply.mp3")
             if not _gemini_voice(urdu, mp3):
-                # backup = a MALE Urdu voice (closest to Charon), never the female one
-                subprocess.run(["edge-tts", "--voice", "ur-PK-AsadNeural", "--rate=-5%", "--text", urdu,
-                                "--write-media", mp3], check=True, timeout=90, capture_output=True)
-                print("voice: edge (Charon not possible now)")
-                if not _heard_ok(mp3, urdu):
-                    print("voice: backup also unclear -> text only")
-                    return
+                # Masab: the Microsoft backup voice is "kharab" -> never send it; text only, say why once a day
+                print("voice: Charon not possible now -> text only")
+                today = datetime.now(B.PKT).strftime("%Y-%m-%d")
+                if _voice_note_day[0] != today:
+                    _voice_note_day[0] = today
+                    back = datetime.fromtimestamp(_next_reset(), B.PKT).strftime("%I:%M %p")
+                    B.say(f"🔇 Charon awaz ki aaj ki muft had khatam ho gayi, is liye jawab sirf likh kar hai. "
+                          f"Awaz {back} ke baad wapas aa jayegi.")
+                return
             subprocess.run(["curl", "-s", "-o", "/dev/null", "-F", f"chat_id={B.CHAT}", "-F", f"voice=@{mp3}",
                             f"https://api.telegram.org/bot{B.TG}/sendVoice"], check=True, timeout=90)
     except Exception as e:  # noqa: BLE001
@@ -1471,17 +1476,49 @@ def selftest():
     check("numbers spoken as Urdu words (37, 38, 45)", _say_numbers("بیٹ 37، 38 اور ۴۵") == "بیٹ سینتیس، اڑتیس اور پینتالیس")
     with tempfile.TemporaryDirectory() as d:
         mp3 = os.path.join(d, "t.mp3")
-        check("voice out: Charon (Gemini TTS)", _gemini_voice(urdu, mp3))
-        long_u = _urdu_script(morning_brief())
+        # NO real Charon calls here: the free daily limit is tiny and must stay for Masab (11 Dec: selftests used
+        # it up, morning voice fell back to the bad backup). Check the model is reachable (free) and test the
+        # piece/length/listening logic with free Microsoft audio standing in for Charon.
+        try:
+            B.call(f"https://generativelanguage.googleapis.com/v1beta/models/{TTS_MODELS[0]}", None, {"x-goog-api-key": KEY}, timeout=30)
+            reach = True
+        except Exception as e:  # noqa: BLE001
+            print("tts model check", B.err(e))
+            reach = False
+        check("Charon voice model reachable with Jarvis key (no quota used)", reach)
+        g = globals()
+        real_pcm, real_out = g["_tts_pcm"], dict(_tts_out)
+
+        def fake_pcm(text, model):
+            f = os.path.join(d, "f.mp3")
+            subprocess.run(["edge-tts", "--voice", "ur-PK-AsadNeural", "--text", text, "--write-media", f], check=True,
+                           capture_output=True, timeout=90)
+            return subprocess.run(["ffmpeg", "-v", "error", "-i", f, "-f", "s16le", "-ar", "24000", "-ac", "1", "-"],
+                                  capture_output=True, check=True).stdout
+        g["_tts_pcm"] = fake_pcm
+        _tts_out.clear()
+        long_u = _say_numbers(_urdu_script(morning_brief()))
         lm = os.path.join(d, "long.mp3")
         ok = _gemini_voice(long_u, lm)
         dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", lm],
                                    capture_output=True, text=True).stdout or 0) if ok else 0
         print(f"long voice {dur:.0f}s for {len(long_u)} chars")
-        check("long voice (morning report) complete, not cut off", ok and dur >= len(long_u) / 25.0)
+        check("long voice (morning report) made complete in pieces, passes listening check", ok and dur >= len(long_u) / 25.0)
         if ok and GROQ:
-            check("listening check passes a good voice", _heard_ok(lm, long_u))
             check("listening check catches a wrong/garbled voice", not _heard_ok(lm, "یہ بالکل مختلف جملہ ہے جو اس آواز میں کہیں نہیں بولا گیا، اس لیے چیک کو اسے پکڑنا چاہیے۔" * 3))
+        sent = []
+        real_say, real_tg = B.say, B.tg
+        B.say = lambda t: sent.append(t)
+        B.tg = lambda *a, **k: {}
+        g["_gemini_voice"], real_gv = (lambda u, m: False), g["_gemini_voice"]
+        _voice_note_day[0] = ""
+        _speak("test")
+        check("Charon not possible -> text only + one clear note, never the bad backup voice", any("🔇" in x for x in sent))
+        g["_gemini_voice"], g["_tts_pcm"] = real_gv, real_pcm
+        B.say, B.tg = real_say, real_tg
+        _tts_out.clear()
+        _tts_out.update(real_out)
+        mp3 = lm
         edge = os.path.join(d, "e.mp3")
         r = subprocess.run(["edge-tts", "--voice", "ur-PK-AsadNeural", "--text", urdu, "--write-media", edge],
                            capture_output=True, timeout=90)
