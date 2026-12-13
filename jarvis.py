@@ -770,6 +770,16 @@ def _gemini_once(body, raw=False):
     return None
 
 
+SEERAH_RULES = """SEERAH KE SAKHT QAWAID (Masab, zero galti; kabhi na torna):
+1. Har tasveer bilkul wahi dikhaye jo us waqt awaz keh rahi hai. Tasveer beat par sirf automap ke 4 checks paas karke lagti hai; shak ho to mat lagao.
+2. Ek bhi tasveer kam ho to video kabhi mat banao. Ek episode do dafa kabhi mat banao/upload karo.
+3. Awaz poori (sab parts, Charon) ho tab hi build; build ka SYNC CHECK OK na ho to video Masab tak nahi jati.
+4. Har bani video pehle Telegram par Masab ko. YouTube sirf "EpN theek hai" (ya video par reply 'theek hai') ke baad; saada "ok" approval nahi.
+5. Approval ke foran baad agle khaali 8:30 PM PKT slot par schedule (yt_long). Video aur audio language hamesha Urdu (ur/ur).
+6. Jitne episodes ki tasveerein aa jayen, sab ki videos ek ke baad ek khud banti hain (automap -> map_save -> ep_build).
+7. Masab se kabhi tasveerein mat maango. Islami baatein sirf sahih riwayat se."""
+
+
 def _system_short():
     now = datetime.now(B.PKT).strftime("%a %d %b %Y %I:%M %p")
     mem = (_read_local(MEM_PATH) or "")[-800:]
@@ -780,6 +790,7 @@ Repo hamesha "Islami-Waqiat" (tools mein repo khaali chhor do). 1-2 tools kaafi;
 Seerah: build_episode(ep) se video, send_video(ep) se Telegram par bhejo, pictures se tasveeron ka haal (answer_text hi bhejo),
 status se haal. Upload sirf Masab ki likhi saaf haan par; YouTube upload ki language hamesha Urdu.
 Workflows: make.yml (Islami Shorts), facts.yml (Hairat Facts), notify.yml. Islami baatein sirf sahih riwayat se.
+{SEERAH_RULES}
 Yaad: {mem}"""
 
 
@@ -796,6 +807,7 @@ Wo Roman Urdu / Hindi / Urdu mein likhta ya bolta hai. Tum hamesha seedhi, mukht
 (zyada se zyada 6-8 lines, jab tak lambi cheez na maangi jaye).
 
 Kaam karne ka tareeqa:
+{SEERAH_RULES}
 - Masab jo hukm de, tum KHUD apne tools se karo (status dekhna, workflow chalana, log parhna, file parhna/likhna,
   web search). Kabhi mat kaho "Claude se poocho" ya "Claude ke paas jao". Tum khud zimmedar ho.
 - KABHI mat kaho "shuru kar diya/karta hoon" jab tak usi waqt tool se kaam chala na diya ho. Pehle tool chalao, phir batao.

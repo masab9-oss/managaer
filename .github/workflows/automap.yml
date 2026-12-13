@@ -1,6 +1,8 @@
 name: Auto-map Seerah pictures (4 checks)
 
 on:
+  schedule:
+    - cron: "35 */2 * * *"   # new pictures from the bot -> place (4 checks) -> map_save builds complete episodes
   workflow_dispatch:
     inputs:
       test:
