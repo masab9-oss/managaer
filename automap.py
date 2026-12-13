@@ -142,6 +142,11 @@ def load(test_eps=()):
             if v.get("type") == "ai" and str(i) not in mp:
                 beats[f"{n}.{i}"] = {"prompt": v.get("prompt", ""), "need": v.get("need", ""), "text": b.get("text", "")}
     used = {(v["src"] if isinstance(v, dict) else v) for mp in maps.values() for v in mp.values()}
+    if "clips_done.json" in files:        # finished batches: never offer these pictures to another episode
+        used |= set(json.loads(raw("long/clips_done.json")).get("clips", []))
+    if not test_eps and beats:            # Masab sends pictures episode by episode: fill the lowest unfinished one first
+        first = min(k.split(".")[0] for k in beats)
+        beats = {k: v for k, v in beats.items() if k.split(".")[0] == first}
     clips = sorted(c["name"] for c in gh(f"{REPO}/contents/library/clips")
                    if c["name"].lower().endswith((".jpg", ".png")) and c["name"][:8].isdigit())
     if test_eps:
