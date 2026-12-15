@@ -321,6 +321,15 @@ def process(updates):
     import jarvis
     media = []
     for u in updates:
+        cb = u.get("callback_query") or {}
+        if cb:
+            if str(((cb.get("message") or {}).get("chat") or {}).get("id", "")) == CHAT and str(cb.get("data", "")).startswith("pics:"):
+                set_channel(cb["data"][5:])
+            try:
+                tg("answerCallbackQuery", callback_query_id=cb.get("id", ""))
+            except Exception:  # noqa: BLE001
+                pass
+            continue
         msg = u.get("message") or {}
         chat = str((msg.get("chat") or {}).get("id", ""))
         text = msg.get("text") or ""
@@ -347,6 +356,11 @@ def process(updates):
                                   "ext": "jpg" if mime.startswith("image") else "mp4", "cap": msg.get("caption") or ""})
                 continue
             t = text.lower().strip()
+            if (MEDIA_Q or media) and not MEDIA_CH[0] and len(t.split()) <= 12:   # "kis channel ke liye?" (asked or said)
+                ch = channel_word(t)
+                if ch:
+                    set_channel(ch)
+                    continue
             words = re.findall(r"[\w\u0600-\u06ff\u0900-\u097f]+", t)
             # Approval ONLY when it clearly points at an episode: a reply to the draft video message,
             # or the episode named ("Ep4 theek hai"). A plain "ok" in chat is never an approval.
@@ -376,6 +390,44 @@ def process(updates):
 # concurrency group and CANCELS the others, so sending an album as several quick dispatches lost
 # pictures (6 Dec). Now: wait until no new picture for 20 s and no clips run is waiting, then send all.
 MEDIA_Q, MEDIA_T = [], [0.0]
+# 15 Dec (Masab): before saving/checking pictures the bot ASKS which channel they are for (Seerah or Hairat Facts),
+# once per batch, with buttons; then the check uses that channel's rules. A caption that already says it is enough.
+MEDIA_CH, ASKED = [""], [0.0]
+
+
+def channel_word(t):
+    t = t.lower()
+    if re.search(r"hairat|hayrat|حیرت|हैरत", t):
+        return "hairat"
+    if re.search(r"seerah|sirah|sirat|seerat|سیرت|سیرہ|सीरत|सीरा|\bep\s*\d", t):
+        return "seerah"
+    return ""
+
+
+def set_channel(ch):
+    MEDIA_CH[0] = ch
+    say("✅ Theek hai: ye tasveerein " + ("Seerah (Islami Waqiat)" if ch == "seerah" else "Hairat Facts") +
+        " ke liye hain. Usi ke rules se check hongi.")
+
+
+def need_channel():
+    """True while we still wait for Masab's answer (the batch is held, nothing saved yet)."""
+    if MEDIA_CH[0]:
+        return False
+    for m in MEDIA_Q:
+        ch = channel_word(m.get("cap", ""))
+        if ch:
+            MEDIA_CH[0] = ch
+            return False
+    if not ASKED[0]:
+        ASKED[0] = time.time()
+        try:
+            tg("sendMessage", chat_id=CHAT, text=f"🖼 {len(MEDIA_Q)} tasveerein mili hain. Ye kis channel ke liye hain?",
+               reply_markup=json.dumps({"inline_keyboard": [[{"text": "Seerah (Islami Waqiat)", "callback_data": "pics:seerah"},
+                                                             {"text": "Hairat Facts", "callback_data": "pics:hairat"}]]}))
+        except Exception as e:  # noqa: BLE001
+            print("ask failed:", err(e))
+    return True
 RETRY = []   # [when, tries, msg]: questions the AI couldn't answer yet (per-minute limits) - answered later, never dropped
 
 
@@ -398,6 +450,12 @@ def flush_media(force=False):
         return
     if not force and time.time() - MEDIA_T[0] < 20:
         return
+    if need_channel() and not force:
+        return
+    ch = MEDIA_CH[0] or "hairat"      # listener stopping without an answer: Masab's own pictures are Hairat by default
+    for m in MEDIA_Q:
+        if not channel_word(m.get("cap", "")):
+            m["cap"] = (f"[{ch}] " + m.get("cap", "")).strip()
     try:
         for st in ("queued", "pending", "waiting", "requested"):
             if gh(f"{VIDEO_REPO}/actions/workflows/clips.yml/runs?status={st}&per_page=1").get("total_count"):
@@ -410,9 +468,11 @@ def flush_media(force=False):
         gh(f"{VIDEO_REPO}/actions/workflows/clips.yml/dispatches",
            {"ref": "main", "inputs": {"files": json.dumps(batch)}}, "POST")
         del MEDIA_Q[:len(batch)]
+        if not MEDIA_Q:
+            MEDIA_CH[0], ASKED[0] = "", 0.0
         pics = sum(1 for m in batch if m["ext"] == "jpg")
         what = f"{pics} tasveerein" + (f" aur {len(batch) - pics} video clips" if len(batch) > pics else "")
-        say(f"🖼 {what} mil gayin. Save ho rahi hain, 3-5 minute mein report yahin aayegi. Dobara bhejne ki zaroorat nahi.")
+        say(f"🖼 {what} ({'Seerah' if ch == 'seerah' else 'Hairat Facts'}) mil gayin. Save ho rahi hain, 3-5 minute mein report yahin aayegi. Dobara bhejne ki zaroorat nahi.")
     except Exception as e:  # noqa: BLE001
         print("clips dispatch failed:", err(e))   # stays in the queue, tried again next round
 
@@ -440,7 +500,7 @@ def main():
     offset, handled = None, 0
     while True:
         wait = max(0, min(10 if (MEDIA_Q or RETRY) else 50, int(end - time.time()))) if minutes else 0
-        params = {"timeout": wait, "allowed_updates": '["message"]'}
+        params = {"timeout": wait, "allowed_updates": '["message","callback_query"]'}
         if offset:
             params["offset"] = offset
         try:
